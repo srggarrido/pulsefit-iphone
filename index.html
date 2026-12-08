@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0F1115">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PulseFit">
+  <title>PulseFit — Tu Plan Personal</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- ================= ONBOARDING INTELIGENTE DESDE CERO ================= -->
+  <section id="onboardingView" class="onboarding-view hidden" aria-label="Cuestionario inicial">
+    <div class="onboarding-inner">
+      <div class="onboarding-brand">
+        <img src="./icon-192.png" alt="PulseFit" class="brand-logo" width="64" height="64">
+        <div>
+          <h1 class="brand-title">PulseFit</h1>
+          <p class="brand-subtitle">Diseñamos tu entrenamiento desde cero, adaptado a ti</p>
+        </div>
+      </div>
+
+      <form id="onboardingForm" class="card onboarding-card">
+        <div class="field">
+          <label for="obName">¿Cómo te llamas?</label>
+          <input id="obName" name="name" type="text" placeholder="Ej. Noe" autocomplete="given-name" required maxlength="40">
+        </div>
+
+        <div class="field">
+          <label for="obGoal">Objetivo principal</label>
+          <select id="obGoal" name="goal">
+            <option value="tonificar">Tonificar y estilizar todo el cuerpo</option>
+            <option value="gluteos">Glúteos y piernas fuertes</option>
+            <option value="grasa">Perder grasa y ganar energía</option>
+            <option value="fuerza">Ganar fuerza y músculo</option>
+            <option value="espalda">Espalda sana, postura y movilidad</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="obEquipment">¿Dónde vas a entrenar?</label>
+          <select id="obEquipment" name="equipment">
+            <option value="gym">Gimnasio completo (máquinas, poleas y mancuernas)</option>
+            <option value="dumbbells">Solo mancuernas y banco</option>
+            <option value="home">En casa (peso corporal / TRX / bandas)</option>
+          </select>
+        </div>
+
+        <div class="field-row three-col">
+          <div class="field">
+            <label for="obExperience">Nivel</label>
+            <select id="obExperience" name="experience">
+              <option value="Principiante">Principiante</option>
+              <option value="Intermedio">Intermedio</option>
+              <option value="Avanzado">Avanzado</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="obDays">Días / sem</label>
+            <select id="obDays" name="daysPerWeek">
+              <option value="2">2 días</option>
+              <option value="3" selected>3 días</option>
+              <option value="4">4 días</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="obDuration">Duración</label>
+            <select id="obDuration" name="durationMin">
+              <option value="35">35 min</option>
+              <option value="50" selected>50 min</option>
+              <option value="65">65 min</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Zonas que te gustaría priorizar (opcional)</label>
+          <div id="obFocusChips" class="multi-chips" role="group" aria-label="Zonas prioritarias">
+            <button type="button" class="toggle-chip" data-value="gluteos">🍑 Glúteos</button>
+            <button type="button" class="toggle-chip" data-value="piernas">🦵 Piernas</button>
+            <button type="button" class="toggle-chip" data-value="espalda">🧘 Espalda y postura</button>
+            <button type="button" class="toggle-chip" data-value="core">🔥 Abdomen / Core</button>
+            <button type="button" class="toggle-chip" data-value="brazos">💪 Brazos y hombros</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>¿Alguna zona que prefieras cuidar? (opcional)</label>
+          <div id="obCareChips" class="multi-chips" role="group" aria-label="Zonas a cuidar">
+            <button type="button" class="toggle-chip care-chip" data-value="rodillas">Rodillas</button>
+            <button type="button" class="toggle-chip care-chip" data-value="lumbar">Lumbar</button>
+            <button type="button" class="toggle-chip care-chip" data-value="hombros">Hombros</button>
+            <button type="button" class="toggle-chip care-chip" data-value="munecas">Muñecas</button>
+          </div>
+        </div>
+
+        <details class="optional-metrics">
+          <summary>Añadir peso / altura iniciales (opcional — puedes saltarlo)</summary>
+          <div class="field-row" style="margin-top: 12px;">
+            <div class="field">
+              <label for="obWeight">Peso (kg)</label>
+              <input id="obWeight" name="weightKg" type="number" step="0.1" min="30" max="250" inputmode="decimal" placeholder="Opcional">
+            </div>
+            <div class="field">
+              <label for="obHeight">Altura (cm)</label>
+              <input id="obHeight" name="heightCm" type="number" step="1" min="120" max="230" inputmode="numeric" placeholder="Opcional">
+            </div>
+          </div>
+        </details>
+
+        <p class="onboarding-privacy">
+          🔒 100% privado en tu teléfono: tus rutinas, pesos y medidas se guardan únicamente en tu móvil y funcionan incluso sin internet en el gimnasio.
+        </p>
+
+        <button type="submit" class="btn btn-primary btn-lg btn-full">Crear mi plan personalizado</button>
+      </form>
+
+      <div id="obInstallHint" class="install-pill hidden">
+        <span>¿Estás en iPhone? Añádela a tu pantalla de inicio en Safari.</span>
+        <button type="button" id="obInstallGuideBtn" class="btn-link">Ver cómo</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= APP PRINCIPAL (4 PESTAÑAS LYFTA) ================= -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="top-bar">
+      <div class="top-bar-left">
+        <img src="./icon-192.png" alt="" class="top-logo" width="32" height="32">
+        <div>
+          <div id="topGreeting" class="top-title">PulseFit</div>
+          <div id="topSubstatus" class="top-subtitle">Guardado en tu teléfono</div>
+        </div>
+      </div>
+      <div class="top-bar-actions">
+        <button type="button" id="btnQuickTabata" class="icon-pill" aria-label="Abrir temporizador Tábata HIIT">
+          <span>⏱️</span><span>HIIT</span>
+        </button>
+        <button type="button" id="btnInstallTop" class="icon-pill hidden" aria-label="Instalar en iPhone">
+          <span>📲</span><span>Instalar</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="mainContent" class="main-content">
+      <section id="tabTrain" class="tab-panel" aria-label="Entrenar"></section>
+      <section id="tabHistory" class="tab-panel hidden" aria-label="Historial y récords"></section>
+      <section id="tabExercises" class="tab-panel hidden" aria-label="Catálogo de ejercicios"></section>
+      <section id="tabProfile" class="tab-panel hidden" aria-label="Perfil, salud y ajustes"></section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button type="button" class="nav-item active" data-tab="train">
+        <span class="nav-icon" aria-hidden="true">🏋️</span>
+        <span class="nav-label">Entrenar</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="history">
+        <span class="nav-icon" aria-hidden="true">📈</span>
+        <span class="nav-label">Historial</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="exercises">
+        <span class="nav-icon" aria-hidden="true">📚</span>
+        <span class="nav-label">Ejercicios</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="profile">
+        <span class="nav-icon" aria-hidden="true">👤</span>
+        <span class="nav-label">Perfil</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ================= PANTALLA DE ENTRENAMIENTO ACTIVO ================= -->
+  <section id="activeWorkoutView" class="workout-view hidden" aria-label="Entrenamiento en curso">
+    <header class="workout-header">
+      <div class="workout-header-row">
+        <button type="button" id="btnMinimizeWorkout" class="btn-icon" aria-label="Minimizar entrenamiento">↓</button>
+        <div class="workout-header-title">
+          <div id="wkRoutineName" class="wk-title">Entrenamiento</div>
+          <div id="wkDaySubtitle" class="wk-subtitle">Día 1</div>
+        </div>
+        <button type="button" id="btnFinishWorkout" class="btn btn-success btn-sm">Finalizar</button>
+      </div>
+      <div class="workout-metrics-bar">
+        <div class="wk-metric">
+          <span class="wk-metric-label">Duración</span>
+          <span id="wkElapsed" class="wk-metric-value">00:00</span>
+        </div>
+        <div class="wk-metric">
+          <span class="wk-metric-label">Volumen</span>
+          <span id="wkVolume" class="wk-metric-value">0 kg</span>
+        </div>
+        <div class="wk-metric">
+          <span class="wk-metric-label">Series</span>
+          <span id="wkSetsCount" class="wk-metric-value">0/0</span>
+        </div>
+      </div>
+      <div id="supersetGpsBanner" class="gps-banner hidden"></div>
+    </header>
+
+    <div id="workoutExercisesContainer" class="workout-body"></div>
+
+    <div id="restTimerBar" class="rest-bar hidden" role="status" aria-live="polite">
+      <div class="rest-bar-info">
+        <span class="rest-label">DESCANSO</span>
+        <span id="restCountdown" class="rest-time">01:30</span>
+      </div>
+      <div class="rest-bar-controls">
+        <button type="button" id="btnRestMinus" class="btn-rest">-15s</button>
+        <button type="button" id="btnRestPlus" class="btn-rest">+15s</button>
+        <button type="button" id="btnRestSkip" class="btn-rest btn-rest-skip">Saltar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= TOAST ================= -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- ================= DIALOGS NATIVOS (MODERN WEB GUIDANCE) ================= -->
+  <dialog id="exerciseDialog" closedby="any" aria-labelledby="exDialogTitle">
+    <div class="dialog-head">
+      <h1 id="exDialogTitle" class="dialog-title">Ejercicio</h1>
+      <form method="dialog">
+        <button type="submit" class="btn-icon" aria-label="Cerrar">✕</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div class="ex-gif-stage">
+        <img id="exDialogGif" alt="" class="ex-gif-large" loading="eager">
+      </div>
+      <div id="exDialogGroup" class="badge badge-blue"></div>
+      <p id="exDialogDesc" class="ex-desc"></p>
+      <div class="dialog-actions">
+        <a id="exDialogYoutube" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-full">
+          ▶ Ver técnica en YouTube
+        </a>
+        <form method="dialog" style="width: 100%;">
+          <button type="submit" class="btn btn-secondary btn-full">Cerrar</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="confirmDialog" closedby="any" aria-labelledby="confirmDialogTitle">
+    <div class="dialog-head">
+      <h1 id="confirmDialogTitle" class="dialog-title">Confirmar</h1>
+      <form method="dialog">
+        <button type="submit" value="cancel" class="btn-icon" aria-label="Cerrar">✕</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <p id="confirmDialogMessage" class="dialog-text"></p>
+      <form method="dialog" class="confirm-actions">
+        <button type="submit" value="cancel" class="btn btn-secondary" autofocus>Cancelar</button>
+        <button type="submit" value="confirm" id="confirmDialogOkBtn" class="btn btn-primary">Confirmar</button>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="addExerciseDialog" closedby="any" aria-labelledby="addExDialogTitle">
+    <div class="dialog-head">
+      <h1 id="addExDialogTitle" class="dialog-title">Elegir ejercicio</h1>
+      <form method="dialog">
+        <button type="submit" class="btn-icon" aria-label="Cerrar">✕</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <input id="addExSearch" type="search" class="search-input" placeholder="Buscar entre los 137 ejercicios...">
+      <div id="addExList" class="add-ex-list"></div>
+    </div>
+  </dialog>
+
+  <dialog id="tabataDialog" aria-labelledby="tabataDialogTitle">
+    <div class="dialog-head">
+      <h1 id="tabataDialogTitle" class="dialog-title">⏱️ Tábata / HIIT</h1>
+      <form method="dialog">
+        <button type="submit" class="btn-icon" aria-label="Cerrar">✕</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="tabataDisplay" class="tabata-display phase-idle">
+        <div id="tabataPhaseLabel" class="tabata-phase">LISTO</div>
+        <div id="tabataClock" class="tabata-clock">00:20</div>
+        <div id="tabataRoundLabel" class="tabata-round">Ronda 1 / 8</div>
+      </div>
+
+      <div class="tabata-presets">
+        <button type="button" class="chip" data-preset="20,10,8">Tábata 20/10</button>
+        <button type="button" class="chip" data-preset="40,20,6">HIIT 40/20</button>
+        <button type="button" class="chip" data-preset="60,60,6">Remo 60/60</button>
+      </div>
+
+      <div class="field-row three-col">
+        <div class="field">
+          <label for="tabataWork">Trabajo (s)</label>
+          <input id="tabataWork" type="number" min="5" max="300" value="20" inputmode="numeric">
+        </div>
+        <div class="field">
+          <label for="tabataRest">Descanso (s)</label>
+          <input id="tabataRest" type="number" min="5" max="300" value="10" inputmode="numeric">
+        </div>
+        <div class="field">
+          <label for="tabataRounds">Rondas</label>
+          <input id="tabataRounds" type="number" min="1" max="30" value="8" inputmode="numeric">
+        </div>
+      </div>
+
+      <div class="confirm-actions">
+        <button type="button" id="btnTabataReset" class="btn btn-secondary">Reiniciar</button>
+        <button type="button" id="btnTabataToggle" class="btn btn-primary">▶ Iniciar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="installGuideDialog" closedby="any" aria-labelledby="installDialogTitle">
+    <div class="dialog-head">
+      <h1 id="installDialogTitle" class="dialog-title">📲 Instalar en iPhone</h1>
+      <form method="dialog">
+        <button type="submit" class="btn-icon" aria-label="Cerrar">✕</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <ol class="install-steps">
+        <li>Abre esta página en <strong>Safari</strong> (en iPhone, solo Safari permite instalar apps en la pantalla de inicio).</li>
+        <li>Pulsa el botón <strong>Compartir</strong> (cuadrado con flecha hacia arriba en la barra inferior).</li>
+        <li>Toca <strong>«Añadir a pantalla de inicio»</strong> y luego <strong>Añadir</strong>.</li>
+        <li><em>Truco para el gimnasio:</em> en la pestaña <strong>Perfil</strong> puedes pulsar «Descargar animaciones offline» para guardar los 137 GIFs en tu iPhone y entrenar incluso en Modo Avión.</li>
+      </ol>
+      <p class="muted-note">
+        Tus datos viven exclusivamente en tu teléfono: no necesitas Wi-Fi de casa ni ninguna VPN.
+      </p>
+      <form method="dialog">
+        <button type="submit" class="btn btn-primary btn-full">Entendido</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="./exercises-data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
