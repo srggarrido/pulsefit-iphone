@@ -1,5 +1,6 @@
 :root {
   color-scheme: dark;
+  --target-size: 36px;
   --bg: #0F1115;
   --surface: #171A21;
   --surface-2: #1E222B;
@@ -37,6 +38,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+html {
+  scroll-padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + 24px);
+}
+
 html,
 body {
   margin: 0;
@@ -47,6 +52,18 @@ body {
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   min-height: 100dvh;
+  overflow-wrap: break-word;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+:where(a:any-link, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 
 .hidden {
@@ -1503,4 +1520,99 @@ dialog::backdrop {
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 6px;
+}
+
+/* ================= V1.0.10 GYM IMPROVEMENTS ================= */
+.wk-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wk-mode-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.mode-toggle-btn {
+  min-block-size: var(--target-size);
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mode-toggle-btn[aria-pressed="true"] {
+  background: var(--amber-soft);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #FCD34D;
+}
+
+.cardio-machine-picker {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.cardio-opt-btn {
+  min-block-size: var(--target-size);
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+}
+
+.cardio-opt-btn[aria-pressed="true"] {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+  color: #93C5FD;
+}
+
+.progression-pill {
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 7px 10px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  background: var(--blue-soft);
+  border: 1px solid rgba(47, 128, 237, 0.35);
+  color: #93C5FD;
+  font-weight: 600;
+}
+
+.progression-pill.is-up {
+  background: var(--green-soft);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6EE7B7;
+}
+
+.bilateral-hint {
+  font-size: 11px;
+  color: var(--amber);
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.pr-banner-row {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+  padding: 2px 6px 4px;
 }

@@ -13,6 +13,14 @@ Versión web instalable (**PWA**) de **PulseFit** diseñada específicamente par
 3. Abre **PulseFit** desde tu pantalla de inicio y completa el cuestionario inicial para crear tu plan personalizado desde cero.
 4. *(Opcional)* En **Perfil**, pulsa **«⬇️ Descargar los 137 GIFs para entrenar offline»** para que todas las animaciones 3D funcionen incluso sin cobertura o en Modo Avión.
 
+## Novedades (v1.0.10)
+
+- **Selector rápido de cardio final:** cambia sobre la marcha entre **Bici**, **Elíptica**, **Remo Concept2** o **Esquí Concept2** con temporizador de 15 min y botón `+1m`.
+- **Modo Circuito Continuo / Series con 1 toque:** alterna en cualquier sesión entre **Circuito** (`0s` entre estaciones, `90s` solo al completar la vuelta completa) y **Series** (descanso entre series del mismo ejercicio, sin descanso innecesario al cambiar de actividad).
+- **Progresión semanal inteligente:** propone tu peso inicial en la Serie 1 según tus sesiones previas (consolidando la 1.ª semana y sugiriendo subir al peso de tu Serie 2 tras consolidar ≥ 2 sesiones) y mantiene exacto tu histórico por serie en la columna `ANTERIOR`.
+- **Volumen real en mancuernas bilaterales (`KG/MANC`):** en ejercicios con dos mancuernas anotas el peso de una sola mancuerna y el volumen total multiplica automáticamente ×2 (sin duplicar ejercicios de una mancuerna como Goblet o Serrucho).
+- **Caché offline inteligente:** las actualizaciones de la app conservan intactos los 137 GIFs ya descargados en tu iPhone.
+
 ## Privacidad
 
 Todos los entrenamientos, pesos, récords PR, planes personalizados y medidas se guardan **exclusivamente en local dentro del iPhone** (`localStorage`), con copia de seguridad exportable/importable en JSON. No se envía ningún dato personal a GitHub ni a servidores externos.

@@ -3,7 +3,31 @@
 
   const STORAGE_KEY = 'pulsefit_local_iphone_state_v1';
   const ACTIVE_WK_KEY = 'pulsefit_local_iphone_active_wk_v1';
-  const CACHE_NAME = 'pulsefit-standalone-v1';
+  const GIF_CACHE_NAME = 'pulsefit-gifs-v1';
+
+  const CARDIO_EXERCISE_IDS = new Set([117, 118, 119, 120, 121, 122, 123, 124, 127, 137]);
+  const FINAL_CARDIO_OPTIONS = [
+    { id: 120, label: '🚴 Bici' },
+    { id: 117, label: '🏃 Elíptica' },
+    { id: 122, label: '🚣 Remo C2' },
+    { id: 137, label: '⛷️ Esquí' }
+  ];
+  // Ejercicios bilaterales con dos mancuernas: el usuario introduce el peso de 1 mancuerna y el volumen multiplica ×2.
+  // Se excluyen ejercicios de 1 sola mancuerna (Goblet #33, Serrucho #19, Copa #83, Pull-Over #16, Concentrado #75, Patada #85).
+  const BILATERAL_DUMBBELL_IDS = new Set([1, 4, 8, 9, 20, 43, 48, 50, 55, 57, 59, 62, 63, 67, 71, 72, 82, 98, 109]);
+
+  function volumeMultiplier(exerciseId, name = '') {
+    const id = Number(exerciseId);
+    const lower = String(name || '').toLowerCase();
+    const isBilateral = BILATERAL_DUMBBELL_IDS.has(id) ||
+      (lower.includes('mancuernas') && !lower.includes('barra') && !lower.includes('unilateral'));
+    return isBilateral ? 2 : 1;
+  }
+
+  function formatKgVal(num) {
+    if (!Number.isFinite(num)) return '';
+    return Number.isInteger(num) ? String(num) : num.toFixed(1).replace(/\.0$/, '');
+  }
 
   const EXERCISES = Array.isArray(window.PULSEFIT_EXERCISES) ? window.PULSEFIT_EXERCISES : [];
   const EX_MAP = new Map(EXERCISES.map((e) => [Number(e.id), e]));
@@ -168,15 +192,17 @@
 
   function makeExItem(exerciseId, opts = {}) {
     const meta = exById(exerciseId);
+    const forcedCardio = Boolean(opts.isCardio) || CARDIO_EXERCISE_IDS.has(Number(meta.id));
+    const defaultMins = Number(meta.id) === 127 ? 5 : 15;
     return {
       exerciseId: meta.id,
       name: meta.name,
-      targetSets: opts.sets || 3,
-      targetReps: opts.reps || '10-12',
-      restSeconds: opts.rest !== undefined ? opts.rest : 75,
-      supersetGroup: opts.ss || '',
-      isCardio: Boolean(opts.isCardio),
-      cardioMinutes: opts.cardioMinutes || 5
+      targetSets: forcedCardio ? 1 : (opts.sets || 3),
+      targetReps: forcedCardio ? `${opts.cardioMinutes || defaultMins} min` : (opts.reps || '10-12'),
+      restSeconds: forcedCardio ? 0 : (opts.rest !== undefined ? opts.rest : 75),
+      supersetGroup: forcedCardio ? '' : (opts.ss || ''),
+      isCardio: forcedCardio,
+      cardioMinutes: opts.cardioMinutes || defaultMins
     };
   }
 
@@ -592,15 +618,67 @@
     return prs;
   }
 
-  function getPreviousSetsForExercise(exerciseId) {
-    if (!appState || !appState.workouts) return [];
+  function getExerciseHistorySessions(exerciseId) {
+    const sessions = [];
+    if (!appState || !appState.workouts) return sessions;
     for (const wk of appState.workouts) {
       const match = (wk.exercises || []).find((e) => Number(e.exerciseId) === Number(exerciseId) && !e.isCardio);
-      if (match && match.sets && match.sets.some((s) => s.done)) {
-        return match.sets.filter((s) => s.done);
+      if (match && match.sets) {
+        const doneSets = match.sets.filter((s) => s.done && parseFloat(s.weightKg) > 0);
+        if (doneSets.length) sessions.push(doneSets);
       }
     }
-    return [];
+    return sessions;
+  }
+
+  function getPreviousSetsForExercise(exerciseId) {
+    const sessions = getExerciseHistorySessions(exerciseId);
+    return sessions.length ? sessions[0] : [];
+  }
+
+  /**
+   * Progresión semanal inteligente en pirámide:
+   * - Muestra el registro exacto de cada serie anterior en ANTERIOR.
+   * - Propone peso inicial SOLO en la Serie 1 (dejando las siguientes libres para tu pirámide ascendente).
+   * - Consolida el peso inicial en la 1.ª semana y tras >= 2 sesiones empezando igual,
+   *   propone arrancar en el peso de tu Serie 2 anterior (o +2 / +2.5 kg).
+   */
+  function computeSmartProgression(exerciseId) {
+    const sessions = getExerciseHistorySessions(exerciseId);
+    if (!sessions.length) {
+      return { prevSets: [], suggestedStartWeight: '', progressionHint: '', isProgressionUp: false };
+    }
+    const latest = sessions[0];
+    const startW = parseFloat(latest[0]?.weightKg);
+    if (!Number.isFinite(startW) || startW <= 0) {
+      return { prevSets: latest, suggestedStartWeight: '', progressionHint: '', isProgressionUp: false };
+    }
+
+    let streakAtStart = 0;
+    for (const sess of sessions) {
+      const w0 = parseFloat(sess[0]?.weightKg);
+      if (Number.isFinite(w0) && Math.abs(w0 - startW) <= 0.5) streakAtStart += 1;
+      else break;
+    }
+
+    if (streakAtStart >= 2) {
+      const secondW = latest[1] ? parseFloat(latest[1].weightKg) : NaN;
+      const step = startW >= 15 ? 2.5 : 2;
+      const nextStart = (Number.isFinite(secondW) && secondW > startW) ? secondW : (startW + step);
+      return {
+        prevSets: latest,
+        suggestedStartWeight: formatKgVal(nextStart),
+        progressionHint: `📈 Progresión semanal: tras ${streakAtStart} sesiones iniciando en ${formatKgVal(startW)} kg, prueba hoy a empezar en ${formatKgVal(nextStart)} kg`,
+        isProgressionUp: true
+      };
+    }
+
+    return {
+      prevSets: latest,
+      suggestedStartWeight: formatKgVal(startW),
+      progressionHint: `🎯 Consolidación: inicia hoy en ${formatKgVal(startW)} kg y sube progresivamente en las siguientes series`,
+      isProgressionUp: false
+    };
   }
 
   function getNextSessionInfo() {
@@ -921,14 +999,17 @@
     }
 
     const exercises = day.exercises.map((ex) => {
-      const prevSets = ex.isCardio ? [] : getPreviousSetsForExercise(ex.exerciseId);
-      const count = ex.isCardio ? 1 : (Number(ex.targetSets) || 3);
+      const isCardio = Boolean(ex.isCardio) || CARDIO_EXERCISE_IDS.has(Number(ex.exerciseId));
+      const prog = isCardio ? { prevSets: [], suggestedStartWeight: '', progressionHint: '', isProgressionUp: false } : computeSmartProgression(ex.exerciseId);
+      const prevSets = prog.prevSets;
+      const count = isCardio ? 1 : (Number(ex.targetSets) || 3);
       const sets = [];
       for (let i = 0; i < count; i++) {
         const prev = prevSets[i];
         sets.push({
           id: uid('set'),
-          weightKg: prev ? String(prev.weightKg) : '',
+          // Proponer peso inicial SOLO en la Serie 1; series 2..N quedan libres para pirámide ascendente
+          weightKg: i === 0 ? prog.suggestedStartWeight : '',
           reps: prev ? String(prev.reps) : extractDefaultReps(ex.targetReps),
           prevLabel: prev ? `${prev.weightKg}kg × ${prev.reps}` : '—',
           prevWeight: prev ? prev.weightKg : null,
@@ -937,21 +1018,28 @@
           isPR: false
         });
       }
+      const cardioMins = Number(ex.exerciseId) === 127 ? (Number(ex.cardioMinutes) || 5) : (Number(ex.cardioMinutes) >= 5 ? Number(ex.cardioMinutes) : 15);
       return {
         uid: uid('ex'),
         exerciseId: ex.exerciseId,
         name: ex.name,
-        targetReps: ex.targetReps || '10-12',
-        restSeconds: ex.restSeconds !== undefined ? Number(ex.restSeconds) : 75,
-        supersetGroup: ex.supersetGroup || '',
-        isCardio: Boolean(ex.isCardio),
-        cardioMinutes: Number(ex.cardioMinutes) || 5,
-        cardioRemainingSec: (Number(ex.cardioMinutes) || 5) * 60,
+        targetReps: isCardio ? `${cardioMins} min` : (ex.targetReps || '10-12'),
+        restSeconds: isCardio ? 0 : (ex.restSeconds !== undefined ? Number(ex.restSeconds) : 75),
+        supersetGroup: isCardio ? '' : (ex.supersetGroup || ''),
+        _origSupersetGroup: isCardio ? '' : (ex.supersetGroup || ''),
+        _origRestSeconds: isCardio ? 0 : (ex.restSeconds !== undefined ? Number(ex.restSeconds) : 75),
+        progressionHint: prog.progressionHint,
+        isProgressionUp: prog.isProgressionUp,
+        isCardio,
+        cardioMinutes: cardioMins,
+        cardioRemainingSec: cardioMins * 60,
         cardioRunning: false,
         cardioDone: false,
         sets
       };
     });
+
+    const hasCircuitGroup = exercises.filter((e) => !e.isCardio && e.supersetGroup === 'C').length >= 3;
 
     activeWorkout = {
       id: uid('wk'),
@@ -960,6 +1048,7 @@
       dayId: day.id,
       dayTitle: day.title,
       optional: Boolean(day.optional),
+      circuitMode: hasCircuitGroup,
       startedAt: Date.now(),
       focusedExUid: exercises[0] ? exercises[0].uid : null,
       exercises
@@ -986,16 +1075,46 @@
 
   function computeWorkoutVolume(wk) {
     let vol = 0;
-    for (const ex of wk.exercises) {
+    for (const ex of (wk.exercises || [])) {
       if (ex.isCardio) continue;
-      for (const s of ex.sets) {
+      const mult = volumeMultiplier(ex.exerciseId, ex.name);
+      for (const s of (ex.sets || [])) {
         if (!s.done) continue;
         const w = parseFloat(s.weightKg);
         const r = parseInt(s.reps, 10);
-        if (Number.isFinite(w) && w > 0 && Number.isFinite(r) && r > 0) vol += w * r;
+        if (Number.isFinite(w) && w > 0 && Number.isFinite(r) && r > 0) vol += w * r * mult;
       }
     }
     return vol;
+  }
+
+  function toggleWorkoutCircuitMode() {
+    if (!activeWorkout) return;
+    const strengthList = activeWorkout.exercises.filter((e) => !e.isCardio && e.sets.length >= 2);
+    if (strengthList.length < 2) {
+      showToast('Necesitas al menos 2 ejercicios de fuerza para modo circuito');
+      return;
+    }
+    const nextCircuit = !activeWorkout.circuitMode;
+    activeWorkout.circuitMode = nextCircuit;
+    if (nextCircuit) {
+      strengthList.forEach((ex, idx) => {
+        if (ex._origSupersetGroup === undefined) ex._origSupersetGroup = ex.supersetGroup || '';
+        if (ex._origRestSeconds === undefined) ex._origRestSeconds = ex.restSeconds;
+        ex.supersetGroup = 'C';
+        ex.restSeconds = idx === strengthList.length - 1 ? 90 : 0;
+      });
+      showToast('🔁 Modo Circuito: 0s entre estaciones, 90s al completar vuelta');
+    } else {
+      strengthList.forEach((ex) => {
+        const origG = ex._origSupersetGroup && ex._origSupersetGroup !== 'C' ? ex._origSupersetGroup : '';
+        ex.supersetGroup = origG;
+        ex.restSeconds = ex._origRestSeconds > 0 ? ex._origRestSeconds : 75;
+      });
+      showToast('🏋️ Modo Series: descanso entre series del mismo ejercicio');
+    }
+    saveActiveWorkoutLocal();
+    renderActiveWorkout();
   }
 
   function openActiveWorkoutScreen() {
@@ -1115,6 +1234,35 @@
     document.getElementById('wkDaySubtitle').textContent = activeWorkout.dayTitle;
     document.getElementById('wkVolume').textContent = formatVolume(computeWorkoutVolume(activeWorkout));
     document.getElementById('wkSetsCount').textContent = `${countCompletedSets(activeWorkout)}/${countTotalSets(activeWorkout)}`;
+
+    const modeRow = document.getElementById('workoutModeRow');
+    if (modeRow) {
+      clearNode(modeRow);
+      const strengthCount = activeWorkout.exercises.filter((e) => !e.isCardio && e.sets.length >= 2).length;
+      if (strengthCount >= 2) {
+        modeRow.classList.remove('hidden');
+        const isCirc = Boolean(activeWorkout.circuitMode);
+        modeRow.appendChild(
+          el('span', {
+            class: 'wk-mode-hint',
+            text: isCirc
+              ? 'Sin pausa entre ejercicios • 90s al cerrar vuelta'
+              : 'Descanso entre series del mismo ejercicio'
+          })
+        );
+        modeRow.appendChild(
+          el('button', {
+            type: 'button',
+            class: 'mode-toggle-btn',
+            'aria-pressed': isCirc ? 'true' : 'false',
+            text: isCirc ? '🔁 Circuito' : '🏋️ Series',
+            onClick: () => toggleWorkoutCircuitMode()
+          })
+        );
+      } else {
+        modeRow.classList.add('hidden');
+      }
+    }
 
     const gpsEl = document.getElementById('supersetGpsBanner');
     clearNode(gpsEl);
@@ -1303,6 +1451,36 @@
     const box = el('div', { class: `cardio-box ${ex.cardioDone ? 'completed' : ''}` });
     const clockEl = el('div', { class: 'cardio-clock', id: `cardioClock_${ex.uid}`, text: formatDuration(ex.cardioRemainingSec) });
 
+    // Selector rápido de 4 máquinas para cualquier bloque de cardio final (no calentamiento #127)
+    if (Number(ex.exerciseId) !== 127) {
+      const picker = el('div', {
+        class: 'cardio-machine-picker',
+        role: 'group',
+        'aria-label': 'Elegir máquina de cardio final'
+      });
+      for (const opt of FINAL_CARDIO_OPTIONS) {
+        const isSelected = Number(ex.exerciseId) === opt.id;
+        picker.appendChild(
+          el('button', {
+            type: 'button',
+            class: 'cardio-opt-btn',
+            'aria-pressed': isSelected ? 'true' : 'false',
+            text: opt.label,
+            onClick: () => {
+              if (Number(ex.exerciseId) === opt.id) return;
+              const meta = exById(opt.id);
+              ex.exerciseId = meta.id;
+              ex.name = meta.name;
+              saveActiveWorkoutLocal();
+              renderActiveWorkout();
+              showToast(`Cardio cambiado a ${meta.name}`);
+            }
+          })
+        );
+      }
+      box.appendChild(picker);
+    }
+
     box.appendChild(
       el('div', { class: 'cardio-timer-row' }, [
         clockEl,
@@ -1389,11 +1567,31 @@
 
   function buildStrengthSetsTable(ex, prs) {
     const table = el('div', { class: 'sets-table' });
+    const isBilateralDb = volumeMultiplier(ex.exerciseId, ex.name) > 1;
+
+    if (ex.progressionHint) {
+      table.appendChild(
+        el('div', {
+          class: `progression-pill ${ex.isProgressionUp ? 'is-up' : ''}`,
+          text: ex.progressionHint
+        })
+      );
+    }
+
+    if (isBilateralDb) {
+      table.appendChild(
+        el('div', {
+          class: 'bilateral-hint',
+          text: '🏋️ Peso por mancuerna (el volumen multiplica ×2 automáticamente)'
+        })
+      );
+    }
+
     table.appendChild(
       el('div', { class: 'sets-header' }, [
         el('span', { text: 'Serie' }),
         el('span', { text: 'Anterior' }),
-        el('span', { text: 'KG' }),
+        el('span', { text: isBilateralDb ? 'KG/MANC' : 'KG' }),
         el('span', { text: 'Reps' }),
         el('span', { text: '✓' })
       ])
@@ -1426,9 +1624,9 @@
         max: '500',
         inputmode: 'decimal',
         class: 'set-input',
-        placeholder: '0',
+        placeholder: set.prevWeight !== null ? String(set.prevWeight) : '0',
         value: set.weightKg,
-        'aria-label': `Kilos serie ${idx + 1}`,
+        'aria-label': isBilateralDb ? `Kilos por mancuerna serie ${idx + 1}` : `Kilos serie ${idx + 1}`,
         onInput: (e) => {
           set.weightKg = e.target.value;
           saveActiveWorkoutLocal();
@@ -1466,6 +1664,19 @@
       row.appendChild(weightInput);
       row.appendChild(repsInput);
       row.appendChild(checkBtn);
+      if (set.isPR && set.done) {
+        const wNum = parseFloat(set.weightKg);
+        const rNum = parseInt(set.reps, 10) || 1;
+        const est1Rm = rNum > 1 ? Math.round(wNum * (1 + rNum / 30)) : Math.round(wNum);
+        row.appendChild(
+          el('div', {
+            class: 'pr-banner-row',
+            text: rNum > 1
+              ? `🏆 ¡Mejor marca! ${formatKgVal(wNum)} kg × ${rNum} (máx. est. 1 rep: ${est1Rm} kg)`
+              : `🏆 ¡Mejor marca! ${formatKgVal(wNum)} kg × ${rNum}`
+          })
+        );
+      }
       table.appendChild(row);
     });
 
@@ -1477,9 +1688,15 @@
     set.done = !set.done;
 
     const w = parseFloat(set.weightKg);
+    const r = parseInt(set.reps, 10) || 1;
     if (set.done && Number.isFinite(w) && w > 0 && bestPR && w > bestPR.weightKg) {
       set.isPR = true;
-      showToast(`🏆 ¡Nuevo récord personal en ${ex.name}: ${w} kg!`);
+      const est1Rm = r > 1 ? Math.round(w * (1 + r / 30)) : Math.round(w);
+      showToast(
+        r > 1
+          ? `🏆 ¡Mejor marca en ${ex.name}! ${formatKgVal(w)} kg × ${r} (máx. est. 1 rep: ${est1Rm} kg)`
+          : `🏆 ¡Mejor marca en ${ex.name}! ${formatKgVal(w)} kg × ${r}`
+      );
     } else if (!set.done) {
       set.isPR = false;
     }
@@ -1492,23 +1709,36 @@
         const myPos = members.findIndex((m) => m.uid === ex.uid);
         const isLast = myPos === members.length - 1;
         if (!isLast && members[myPos + 1]) {
+          // 0s de descanso entre estaciones del circuito / superserie
+          stopRestTimer();
           activeWorkout.focusedExUid = members[myPos + 1].uid;
           saveActiveWorkoutLocal();
           renderActiveWorkout();
           setTimeout(() => scrollToExercise(members[myPos + 1].uid), 120);
           return;
         } else if (isLast && members.length >= 2) {
-          startRestTimer(ex.restSeconds > 0 ? ex.restSeconds : 90);
-          if (members[0].sets[setIdx + 1] && !members[0].sets[setIdx + 1].done) {
+          const hasNextRound = Boolean(members[0].sets[setIdx + 1] && !members[0].sets[setIdx + 1].done);
+          if (hasNextRound) {
+            // 90s de descanso SOLO al acabar una vuelta cuando aún queda otra vuelta
+            startRestTimer(ex.restSeconds > 0 ? ex.restSeconds : 90);
             activeWorkout.focusedExUid = members[0].uid;
             saveActiveWorkoutLocal();
             renderActiveWorkout();
             setTimeout(() => scrollToExercise(members[0].uid), 150);
             return;
+          } else {
+            // Última vuelta completada: 0s de descanso entre actividades
+            stopRestTimer();
           }
         }
-      } else if (ex.restSeconds > 0) {
-        startRestTimer(ex.restSeconds);
+      } else {
+        // Modo Series: descansar SOLO entre series del mismo ejercicio (nunca al cambiar de actividad)
+        const hasMoreSetsInThisExercise = ex.sets.some((s, i) => i > setIdx && !s.done);
+        if (hasMoreSetsInThisExercise && ex.restSeconds > 0) {
+          startRestTimer(ex.restSeconds);
+        } else {
+          stopRestTimer();
+        }
       }
     }
 
@@ -1578,22 +1808,26 @@
     ).slice(0, 45);
 
     for (const item of filtered) {
-      const isCardio = /cardio|calentamiento/i.test(item.muscleGroup || '');
+      const isCardio = CARDIO_EXERCISE_IDS.has(Number(item.id)) || /cardio|calentamiento/i.test(item.muscleGroup || '');
       list.appendChild(
         el('button', {
           type: 'button',
           class: 'ex-row',
           onClick: () => {
             if (!activeWorkout) return;
-            const prevSets = isCardio ? [] : getPreviousSetsForExercise(item.id);
+            const prog = isCardio ? { prevSets: [], suggestedStartWeight: '', progressionHint: '', isProgressionUp: false } : computeSmartProgression(item.id);
+            const prevSets = prog.prevSets;
 
             if (swapTargetExUid) {
               const target = activeWorkout.exercises.find((e) => e.uid === swapTargetExUid);
               if (target) {
                 target.exerciseId = item.id;
                 target.name = item.name;
+                target.progressionHint = prog.progressionHint;
+                target.isProgressionUp = prog.isProgressionUp;
                 target.sets.forEach((s, i) => {
                   const prev = prevSets[i];
+                  if (i === 0 && !s.done && !s.weightKg) s.weightKg = prog.suggestedStartWeight;
                   s.prevLabel = prev ? `${prev.weightKg}kg × ${prev.reps}` : '—';
                   s.prevWeight = prev ? prev.weightKg : null;
                   s.prevReps = prev ? prev.reps : null;
@@ -1615,7 +1849,7 @@
                 const prev = prevSets[i];
                 sets.push({
                   id: uid('set'),
-                  weightKg: prev ? String(prev.weightKg) : '',
+                  weightKg: i === 0 ? prog.suggestedStartWeight : '',
                   reps: prev ? String(prev.reps) : '10',
                   prevLabel: prev ? `${prev.weightKg}kg × ${prev.reps}` : '—',
                   prevWeight: prev ? prev.weightKg : null,
@@ -1624,16 +1858,19 @@
                   isPR: false
                 });
               }
+              const cardioMins = Number(item.id) === 127 ? 5 : 15;
               activeWorkout.exercises.push({
                 uid: uid('ex'),
                 exerciseId: item.id,
                 name: item.name,
-                targetReps: isCardio ? '10 min' : '10-12',
+                targetReps: isCardio ? `${cardioMins} min` : '10-12',
                 restSeconds: isCardio ? 0 : 75,
                 supersetGroup: '',
+                progressionHint: prog.progressionHint,
+                isProgressionUp: prog.isProgressionUp,
                 isCardio,
-                cardioMinutes: 10,
-                cardioRemainingSec: 600,
+                cardioMinutes: cardioMins,
+                cardioRemainingSec: cardioMins * 60,
                 cardioRunning: false,
                 cardioDone: false,
                 sets
@@ -1738,7 +1975,11 @@
     clearNode(root);
 
     const workouts = appState.workouts || [];
-    const totalVol = workouts.reduce((sum, w) => sum + (w.volumeKg || 0), 0);
+    const sessionVol = (w) => {
+      const recalc = computeWorkoutVolume(w);
+      return recalc > 0 ? recalc : (w.volumeKg || 0);
+    };
+    const totalVol = workouts.reduce((sum, w) => sum + sessionVol(w), 0);
     const totalMin = Math.round(workouts.reduce((sum, w) => sum + (w.durationSec || 0), 0) / 60);
 
     root.appendChild(
@@ -1800,7 +2041,7 @@
                 el('div', { style: 'font-weight:800;font-size:15px;', text: wk.dayTitle }),
                 el('div', { style: 'font-size:12px;color:var(--text-muted);', text: `${formatDateShort(wk.finishedAt)} • ${Math.round((wk.durationSec || 0) / 60)} min` })
               ]),
-              el('span', { class: 'badge badge-green', text: formatVolume(wk.volumeKg) })
+              el('span', { class: 'badge badge-green', text: formatVolume(sessionVol(wk)) })
             ])
           );
           const exList = el('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:8px;' });
@@ -2286,7 +2527,7 @@
     if (wrap) wrap.classList.remove('hidden');
 
     try {
-      const cache = await caches.open(CACHE_NAME);
+      const cache = await caches.open(GIF_CACHE_NAME);
       const total = EXERCISES.length;
       let done = 0;
       const batchSize = 8;
