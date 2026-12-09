@@ -89,6 +89,32 @@
     return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
   }
 
+  function formatDurationHm(sec) {
+    const totalMins = Math.max(1, Math.round((sec || 0) / 60));
+    if (totalMins >= 60) {
+      const h = Math.floor(totalMins / 60);
+      const m = totalMins % 60;
+      return m === 0 ? `${h}h` : `${h}h ${m}m`;
+    }
+    return `${totalMins}m`;
+  }
+
+  function formatDateCompact(iso) {
+    try {
+      return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' }).format(new Date(iso));
+    } catch {
+      return iso;
+    }
+  }
+
+  function getIsoWeekNumber(date) {
+    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const dayNum = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  }
+
   function formatVolume(kg) {
     if (!kg || kg <= 0) return '0 kg';
     if (kg >= 1000) return `${(kg / 1000).toFixed(2).replace(/\.00$/, '')} t`;
@@ -541,7 +567,11 @@
   let appState = null;
   let activeWorkout = null;
   let currentTab = 'train';
-  let historySubTab = 'sessions';
+  let historyScope = 'cycle'; // 'cycle' | 'month' | 'all'
+  let historySubTab = 'sessions'; // 'sessions' | 'charts' | 'prs'
+  let expandedHistoryIds = new Set();
+  let lastAutoExpandedId = null;
+  let selectedChartExerciseId = null;
   let exerciseFilterGroup = 'Todos';
   let exerciseSearchQuery = '';
   let cycleExpanded = false;
@@ -1950,6 +1980,15 @@
     switchTab('history');
     playChimeDone();
     showToast('🎉 ¡Sesión guardada en tu teléfono!');
+
+    if (appState.autoCloudBackupPrompt) {
+      const saveCloud = await showConfirm({
+        title: '☁️ Guardar copia en Google Drive / iCloud',
+        message: '¿Quieres enviar ahora la copia actualizada de tus entrenamientos a Google Drive o Archivos?',
+        okText: 'Guardar en Drive / iCloud'
+      });
+      if (saveCloud) shareOrExportBackupJson();
+    }
   }
 
   async function discardWorkoutFlow() {
@@ -1969,116 +2008,548 @@
     showToast('Sesión descartada');
   }
 
-  // ================= TAB 2: HISTORIAL & PR =================
+  // ================= TAB 2: HISTORIAL, GRÁFICAS Y PR (v1.1.0) =================
+  function computePRsFromWorkouts(workoutsList) {
+    const prs = new Map();
+    for (const wk of (workoutsList || [])) {
+      for (const ex of (wk.exercises || [])) {
+        if (ex.isCardio) continue;
+        for (const s of (ex.sets || [])) {
+          if (!s.done) continue;
+          const w = parseFloat(s.weightKg);
+          const r = parseInt(s.reps, 10) || 0;
+          if (!Number.isFinite(w) || w <= 0) continue;
+          const existing = prs.get(ex.exerciseId);
+          if (!existing || w > existing.weightKg || (w === existing.weightKg && r > existing.reps)) {
+            prs.set(ex.exerciseId, {
+              exerciseId: ex.exerciseId,
+              name: ex.name,
+              weightKg: w,
+              reps: r,
+              date: wk.finishedAt
+            });
+          }
+        }
+      }
+    }
+    return prs;
+  }
+
+  function svgEl(tag, attrs = {}, children = []) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === null || v === undefined) continue;
+      node.setAttribute(k, String(v));
+    }
+    for (const c of (Array.isArray(children) ? children : [children])) {
+      if (c) node.appendChild(c);
+    }
+    return node;
+  }
+
+  function buildEvolutionSvgChart(points, strokeColor, ariaLabel, emptyText) {
+    if (!points.length) {
+      return el('div', {
+        class: 'chart-stage',
+        style: 'text-align:center;padding:28px 14px;color:var(--text-muted);font-size:13px;',
+        text: emptyText
+      });
+    }
+    const visible = points.slice(-12);
+    const maxVal = Math.max(...visible.map((p) => p.value));
+    const minVal = Math.min(...visible.map((p) => p.value));
+    const yTop = Math.max(10, maxVal * 1.15);
+    const yBottom = (visible.length === 1 || maxVal === minVal) ? 0 : Math.max(0, minVal * 0.85);
+    const ySpan = Math.max(1, yTop - yBottom);
+
+    const W = 320;
+    const H = 140;
+    const padX = 18;
+    const padY = 14;
+    const innerW = W - padX * 2;
+    const innerH = H - padY * 2;
+
+    const coords = visible.map((pt, i) => {
+      const x = visible.length === 1 ? W / 2 : padX + (i / (visible.length - 1)) * innerW;
+      const norm = Math.min(0.95, Math.max(0.08, (pt.value - yBottom) / ySpan));
+      const y = padY + innerH - norm * innerH;
+      return { x, y, pt };
+    });
+
+    const gradId = uid('grad');
+    const defs = svgEl('defs', {}, [
+      svgEl('linearGradient', { id: gradId, x1: '0', y1: '0', x2: '0', y2: '1' }, [
+        svgEl('stop', { offset: '0%', 'stop-color': strokeColor, 'stop-opacity': '0.35' }),
+        svgEl('stop', { offset: '100%', 'stop-color': strokeColor, 'stop-opacity': '0' })
+      ])
+    ]);
+
+    const svgChildren = [defs];
+
+    // 3 dashed gridlines
+    for (let s = 0; s <= 2; s++) {
+      const gy = padY + (innerH * s) / 2;
+      svgChildren.push(
+        svgEl('line', {
+          x1: padX,
+          y1: gy,
+          x2: W - padX,
+          y2: gy,
+          stroke: 'rgba(255,255,255,0.1)',
+          'stroke-width': '1',
+          'stroke-dasharray': '4 4'
+        })
+      );
+    }
+
+    if (coords.length >= 2) {
+      const lineD = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+      const areaD = `M ${coords[0].x.toFixed(1)} ${H - padY} ` +
+        coords.map((c) => `L ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ') +
+        ` L ${coords[coords.length - 1].x.toFixed(1)} ${H - padY} Z`;
+      svgChildren.push(svgEl('path', { d: areaD, fill: `url(#${gradId})` }));
+      svgChildren.push(
+        svgEl('path', {
+          d: lineD,
+          fill: 'none',
+          stroke: strokeColor,
+          'stroke-width': '3',
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round'
+        })
+      );
+    } else {
+      svgChildren.push(
+        svgEl('line', {
+          x1: padX,
+          y1: coords[0].y.toFixed(1),
+          x2: W - padX,
+          y2: coords[0].y.toFixed(1),
+          stroke: strokeColor,
+          'stroke-opacity': '0.35',
+          'stroke-width': '2',
+          'stroke-dasharray': '5 5'
+        })
+      );
+    }
+
+    coords.forEach((c, idx) => {
+      const isLast = idx === coords.length - 1;
+      svgChildren.push(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: isLast ? 8 : 5, fill: strokeColor, 'fill-opacity': '0.25' }));
+      svgChildren.push(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: isLast ? 4.5 : 3.2, fill: strokeColor }));
+      svgChildren.push(svgEl('circle', { cx: c.x.toFixed(1), cy: c.y.toFixed(1), r: isLast ? 2 : 1.3, fill: '#171A21' }));
+    });
+
+    const svg = svgEl('svg', {
+      class: 'chart-svg',
+      viewBox: `0 0 ${W} ${H}`,
+      role: 'img',
+      'aria-label': ariaLabel
+    }, svgChildren);
+
+    const wrap = el('div', { class: 'chart-stage' }, [
+      el('div', { style: 'display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-bottom:4px;padding:0 4px;' }, [
+        el('span', { text: `Máx: ${visible.reduce((a, b) => (b.value > a.value ? b : a), visible[0]).valueLabel}` }),
+        el('span', { style: `font-weight:800;color:${strokeColor};`, text: `Último: ${visible[visible.length - 1].valueLabel}` })
+      ]),
+      svg
+    ]);
+
+    const axisPts = visible.length <= 4
+      ? visible
+      : [visible[0], visible[Math.floor(visible.length / 3)], visible[Math.floor((visible.length * 2) / 3)], visible[visible.length - 1]];
+    wrap.appendChild(
+      el('div', {
+        class: 'chart-axis-row',
+        style: visible.length === 1 ? 'justify-content:center;' : ''
+      }, axisPts.map((p) => el('span', { text: `${p.dateLabel} (${p.valueLabel})` })))
+    );
+
+    return wrap;
+  }
+
   function renderHistoryTab() {
     const root = document.getElementById('tabHistory');
     clearNode(root);
 
-    const workouts = appState.workouts || [];
+    const allWorkouts = appState.workouts || [];
+    const routine = getActiveRoutine();
+    const cycleCap = routine ? (routine.cycleTotal || 18) : 18;
+    const now = new Date();
+
+    const scopedWorkouts = allWorkouts.filter((w, idx) => {
+      if (historyScope === 'all') return true;
+      if (historyScope === 'cycle') return idx < cycleCap;
+      if (historyScope === 'month') {
+        const d = new Date(w.finishedAt || w.startedAt || 0);
+        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+      }
+      return true;
+    });
+
     const sessionVol = (w) => {
       const recalc = computeWorkoutVolume(w);
       return recalc > 0 ? recalc : (w.volumeKg || 0);
     };
-    const totalVol = workouts.reduce((sum, w) => sum + sessionVol(w), 0);
-    const totalMin = Math.round(workouts.reduce((sum, w) => sum + (w.durationSec || 0), 0) / 60);
+    const totalVol = scopedWorkouts.reduce((sum, w) => sum + sessionVol(w), 0);
+    const totalSec = scopedWorkouts.reduce((sum, w) => sum + (w.durationSec || 60), 0);
+
+    // Selector superior de periodo: Este ciclo | Este mes | Total
+    const scopes = [
+      ['cycle', 'Este ciclo'],
+      ['month', 'Este mes'],
+      ['all', 'Total']
+    ];
+    root.appendChild(
+      el('div', { class: 'scope-bar', role: 'group', 'aria-label': 'Periodo del historial' }, scopes.map(([key, label]) =>
+        el('button', {
+          type: 'button',
+          class: 'scope-btn',
+          'aria-pressed': historyScope === key ? 'true' : 'false',
+          text: label,
+          onClick: () => {
+            historyScope = key;
+            expandedHistoryIds = new Set();
+            lastAutoExpandedId = null;
+            renderHistoryTab();
+          }
+        })
+      ))
+    );
 
     root.appendChild(
       el('div', { class: 'stats-grid' }, [
         el('div', { class: 'stat-box' }, [
-          el('div', { class: 'stat-value', text: String(workouts.length) }),
+          el('div', { class: 'stat-value', text: String(scopedWorkouts.length) }),
           el('div', { class: 'stat-label', text: 'Sesiones' })
+        ]),
+        el('div', { class: 'stat-box' }, [
+          el('div', { class: 'stat-value', text: scopedWorkouts.length ? formatDurationHm(totalSec) : '0m' }),
+          el('div', { class: 'stat-label', text: 'Tiempo' })
         ]),
         el('div', { class: 'stat-box' }, [
           el('div', { class: 'stat-value', text: formatVolume(totalVol) }),
           el('div', { class: 'stat-label', text: 'Volumen' })
-        ]),
-        el('div', { class: 'stat-box' }, [
-          el('div', { class: 'stat-value', text: `${totalMin} min` }),
-          el('div', { class: 'stat-label', text: 'Tiempo' })
         ])
       ])
     );
 
     root.appendChild(
-      el('div', { class: 'segmented' }, [
+      el('div', { class: 'segmented three-col' }, [
         el('button', {
           type: 'button',
           class: `seg-btn ${historySubTab === 'sessions' ? 'active' : ''}`,
-          text: 'Sesiones',
+          text: `Sesiones (${scopedWorkouts.length})`,
           onClick: () => { historySubTab = 'sessions'; renderHistoryTab(); }
         }),
         el('button', {
           type: 'button',
+          class: `seg-btn ${historySubTab === 'charts' ? 'active' : ''}`,
+          text: '📊 Gráficas',
+          onClick: () => { historySubTab = 'charts'; renderHistoryTab(); }
+        }),
+        el('button', {
+          type: 'button',
           class: `seg-btn ${historySubTab === 'prs' ? 'active' : ''}`,
-          text: '🏆 Récords (PR)',
+          text: '🏆 Récords',
           onClick: () => { historySubTab = 'prs'; renderHistoryTab(); }
         })
       ])
     );
 
     if (historySubTab === 'sessions') {
-      if (!workouts.length) {
+      if (!scopedWorkouts.length) {
         root.appendChild(
           el('div', { class: 'empty-state' }, [
             el('div', { class: 'empty-icon', text: '🏁' }),
-            el('h3', { class: 'empty-title', text: 'Tu historial empieza desde cero' }),
-            el('p', { class: 'empty-text', text: 'Cuando completes tu primera sesión verás aquí tus fechas, duración, volumen y progresión de kilos.' }),
-            el('button', {
-              type: 'button',
-              class: 'btn btn-primary',
-              style: 'margin-top:14px;',
-              text: 'Ir a Entrenar',
-              onClick: () => switchTab('train')
-            })
+            el('h3', { class: 'empty-title', text: allWorkouts.length ? 'Sin sesiones en este periodo' : 'Tu historial empieza desde cero' }),
+            el('p', { class: 'empty-text', text: allWorkouts.length ? 'Cambia el filtro superior a «Total» para ver todas tus sesiones.' : 'Cuando completes tu primera sesión verás aquí tus fechas, duración, volumen y progresión de kilos.' }),
+            !allWorkouts.length
+              ? el('button', {
+                type: 'button',
+                class: 'btn btn-primary',
+                style: 'margin-top:14px;',
+                text: 'Ir a Entrenar',
+                onClick: () => switchTab('train')
+              })
+              : null
           ])
         );
       } else {
-        for (const wk of workouts) {
-          const card = el('article', { class: 'card' });
-          card.appendChild(
-            el('div', { class: 'day-card-top' }, [
-              el('div', {}, [
-                el('div', { style: 'font-weight:800;font-size:15px;', text: wk.dayTitle }),
-                el('div', { style: 'font-size:12px;color:var(--text-muted);', text: `${formatDateShort(wk.finishedAt)} • ${Math.round((wk.durationSec || 0) / 60)} min` })
-              ]),
-              el('span', { class: 'badge badge-green', text: formatVolume(sessionVol(wk)) })
+        // Desplegar SOLO la última sesión por defecto
+        const latestId = scopedWorkouts[0].id;
+        if (lastAutoExpandedId !== latestId) {
+          expandedHistoryIds = new Set([latestId]);
+          lastAutoExpandedId = latestId;
+        }
+
+        // Agrupar por Mes y Semana manteniendo orden descendente
+        const groups = new Map();
+        const monthFmt = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' });
+        for (const wk of scopedWorkouts) {
+          const d = new Date(wk.finishedAt || wk.startedAt || Date.now());
+          const weekNum = getIsoWeekNumber(d);
+          const key = `${d.getFullYear()}-${d.getMonth()}-${weekNum}`;
+          if (!groups.has(key)) {
+            const mName = monthFmt.format(d);
+            groups.set(key, {
+              title: `${mName.charAt(0).toUpperCase() + mName.slice(1)} • Semana ${weekNum}`,
+              items: [],
+              vol: 0
+            });
+          }
+          const g = groups.get(key);
+          g.items.push(wk);
+          g.vol += sessionVol(wk);
+        }
+
+        for (const g of groups.values()) {
+          root.appendChild(
+            el('div', { class: 'period-group-head' }, [
+              el('span', { text: g.title }),
+              el('span', { class: 'period-group-vol', text: `${g.items.length} ${g.items.length === 1 ? 'sesión' : 'sesiones'} • ${formatVolume(g.vol)}` })
             ])
           );
-          const exList = el('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:8px;' });
-          for (const ex of (wk.exercises || [])) {
-            const summary = ex.isCardio
-              ? `${ex.cardioMinutes || 5} min ✓`
-              : ex.sets.map((s) => `${s.weightKg}kg×${s.reps}`).join(' · ');
-            exList.appendChild(
-              el('div', { style: 'font-size:13px;display:flex;justify-content:space-between;gap:8px;' }, [
-                el('span', { style: 'color:var(--text);font-weight:600;', text: ex.name }),
-                el('span', { style: 'color:var(--text-muted);text-align:right;', text: summary })
+
+          for (const wk of g.items) {
+            const isExpanded = expandedHistoryIds.has(wk.id);
+            const isLatest = wk.id === latestId;
+            const vol = sessionVol(wk);
+            const durText = formatDurationHm(wk.durationSec || 60);
+            const shortDay = (wk.dayTitle || 'Sesión').split(/[—:]/)[0].trim();
+
+            const card = el('article', { class: `session-card ${isLatest && isExpanded ? 'is-latest' : ''}` });
+            const toggleBtn = el('button', {
+              type: 'button',
+              class: 'session-toggle-btn',
+              'aria-expanded': isExpanded ? 'true' : 'false',
+              onClick: () => {
+                if (expandedHistoryIds.has(wk.id)) expandedHistoryIds.delete(wk.id);
+                else expandedHistoryIds.add(wk.id);
+                renderHistoryTab();
+              }
+            }, isExpanded
+              ? [
+                el('div', { style: 'min-inline-size:0;flex:1;' }, [
+                  el('div', { style: 'font-weight:800;font-size:15px;', text: wk.dayTitle }),
+                  el('div', { style: 'font-size:12px;color:var(--text-muted);margin-top:2px;', text: `${formatDateShort(wk.finishedAt)} • ⏱️ ${durText}` })
+                ]),
+                el('div', { style: 'display:flex;align-items:center;gap:6px;flex-shrink:0;' }, [
+                  el('span', { class: 'badge badge-green', text: isLatest ? `★ ${formatVolume(vol)}` : formatVolume(vol) }),
+                  el('span', { 'aria-hidden': 'true', style: 'color:var(--text-muted);font-size:14px;', text: '▲' })
+                ])
+              ]
+              : [
+                el('span', { class: 'session-compact-date', text: formatDateCompact(wk.finishedAt) }),
+                el('span', { class: 'session-compact-day', text: shortDay }),
+                el('span', { class: 'session-compact-meta' }, [
+                  el('span', { text: `⏱️ ${durText}` }),
+                  vol > 0 ? el('span', { style: 'color:#34D399;font-weight:800;', text: formatVolume(vol) }) : null,
+                  el('span', { 'aria-hidden': 'true', text: '▼' })
+                ])
+              ]
+            );
+            card.appendChild(toggleBtn);
+
+            if (isExpanded) {
+              const body = el('div', { class: 'session-detail-body' });
+              const exList = el('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:10px;' });
+              for (const ex of (wk.exercises || [])) {
+                const isBilateral = !ex.isCardio && volumeMultiplier(ex.exerciseId, ex.name) > 1;
+                const unit = isBilateral ? 'kg/m' : 'kg';
+                const summary = ex.isCardio
+                  ? `${ex.cardioMinutes || 5} min ✓`
+                  : ex.sets.map((s) => `${s.weightKg}${unit}×${s.reps}`).join(' · ');
+                exList.appendChild(
+                  el('div', { style: 'font-size:13px;display:flex;justify-content:space-between;gap:8px;' }, [
+                    el('span', { style: 'color:var(--text);font-weight:600;', text: ex.name }),
+                    el('span', { style: 'color:var(--text-muted);text-align:right;', text: summary })
+                  ])
+                );
+              }
+              body.appendChild(exList);
+              card.appendChild(body);
+            }
+            root.appendChild(card);
+          }
+        }
+      }
+    } else if (historySubTab === 'charts') {
+      if (!scopedWorkouts.length) {
+        root.appendChild(
+          el('div', { class: 'empty-state' }, [
+            el('div', { class: 'empty-icon', text: '📊' }),
+            el('h3', { class: 'empty-title', text: 'Sin datos para graficar' }),
+            el('p', { class: 'empty-text', text: 'Completa tus entrenamientos y verás aquí la evolución de tu volumen y tus kilos en cada ejercicio.' })
+          ])
+        );
+      } else {
+        const asc = [...scopedWorkouts].reverse();
+
+        // 1. Gráfica de Volumen por Sesión
+        const volPoints = asc
+          .map((w) => {
+            const v = sessionVol(w);
+            return v > 0 ? { dateLabel: formatDateCompact(w.finishedAt), value: v, valueLabel: formatVolume(v) } : null;
+          })
+          .filter(Boolean);
+
+        const volCard = el('article', { class: 'chart-card' });
+        const avgVol = volPoints.length ? volPoints.reduce((s, p) => s + p.value, 0) / volPoints.length : 0;
+        volCard.appendChild(
+          el('div', { class: 'chart-head' }, [
+            el('div', {}, [
+              el('div', { style: 'font-weight:800;font-size:15px;', text: '📈 Evolución de Volumen' }),
+              el('div', { style: 'font-size:12px;color:var(--text-muted);', text: 'Carga total por sesión (×2 en mancuernas)' })
+            ]),
+            volPoints.length ? el('span', { class: 'badge badge-green', text: `Media: ${formatVolume(avgVol)}` }) : null
+          ])
+        );
+        volCard.appendChild(
+          buildEvolutionSvgChart(
+            volPoints,
+            '#10B981',
+            'Gráfica de evolución de volumen total por sesión',
+            'Anota pesos en tus series para ver tu curva de volumen.'
+          )
+        );
+        root.appendChild(volCard);
+
+        // 2. Gráfica de Peso Máximo (kg) por Ejercicio
+        const exCounts = new Map();
+        const exNames = new Map();
+        for (const w of asc) {
+          const seenInWk = new Set();
+          for (const ex of (w.exercises || [])) {
+            if (ex.isCardio) continue;
+            const hasWeight = (ex.sets || []).some((s) => s.done && parseFloat(s.weightKg) > 0);
+            if (!hasWeight) continue;
+            const id = Number(ex.exerciseId);
+            exNames.set(id, ex.name);
+            if (!seenInWk.has(id)) {
+              seenInWk.add(id);
+              exCounts.set(id, (exCounts.get(id) || 0) + 1);
+            }
+          }
+        }
+
+        const trackedEx = Array.from(exCounts.entries())
+          .sort((a, b) => b[1] - a[1] || String(exNames.get(a[0])).localeCompare(String(exNames.get(b[0]))))
+          .map(([id]) => ({ id, name: exNames.get(id) }));
+
+        if (!selectedChartExerciseId || !trackedEx.some((e) => e.id === selectedChartExerciseId)) {
+          selectedChartExerciseId = trackedEx.length ? trackedEx[0].id : null;
+        }
+
+        const exCard = el('article', { class: 'chart-card' });
+        const selectedExObj = trackedEx.find((e) => e.id === selectedChartExerciseId);
+        const isSelBilateral = selectedExObj && volumeMultiplier(selectedExObj.id, selectedExObj.name) > 1;
+
+        const exPoints = [];
+        if (selectedChartExerciseId) {
+          for (const w of asc) {
+            const match = (w.exercises || []).find((e) => !e.isCardio && Number(e.exerciseId) === selectedChartExerciseId);
+            if (!match) continue;
+            const validSets = (match.sets || []).filter((s) => s.done && parseFloat(s.weightKg) > 0);
+            if (!validSets.length) continue;
+            const best = validSets.reduce((a, b) => (parseFloat(b.weightKg) > parseFloat(a.weightKg) ? b : a), validSets[0]);
+            const bw = parseFloat(best.weightKg);
+            exPoints.push({
+              dateLabel: formatDateCompact(w.finishedAt),
+              value: bw,
+              valueLabel: `${formatKgVal(bw)} kg`,
+              subtitle: `${validSets.length} series • Mejor: ${formatKgVal(bw)} kg × ${best.reps}`
+            });
+          }
+        }
+
+        let deltaBadge = null;
+        if (exPoints.length >= 2) {
+          const delta = exPoints[exPoints.length - 1].value - exPoints[0].value;
+          const sign = delta >= 0 ? '+' : '';
+          deltaBadge = el('span', {
+            class: `badge ${delta >= 0 ? 'badge-green' : 'badge-amber'}`,
+            text: `${sign}${formatKgVal(delta)} kg`
+          });
+        }
+
+        exCard.appendChild(
+          el('div', { class: 'chart-head' }, [
+            el('div', {}, [
+              el('div', { style: 'font-weight:800;font-size:15px;', text: '🏋️ Evolución de Kilos por Ejercicio' }),
+              el('div', { style: 'font-size:12px;color:var(--text-muted);', text: isSelBilateral ? 'Peso máximo por mancuerna en cada sesión' : 'Peso máximo levantado en cada sesión' })
+            ]),
+            deltaBadge
+          ])
+        );
+
+        if (trackedEx.length) {
+          const chips = el('div', { class: 'program-chips', style: 'margin-bottom:6px;' });
+          for (const item of trackedEx) {
+            const active = item.id === selectedChartExerciseId;
+            chips.appendChild(
+              el('button', {
+                type: 'button',
+                class: `chip ${active ? 'active' : ''}`,
+                'aria-pressed': active ? 'true' : 'false',
+                text: item.name.split('(')[0].trim(),
+                onClick: () => {
+                  selectedChartExerciseId = item.id;
+                  renderHistoryTab();
+                }
+              })
+            );
+          }
+          exCard.appendChild(chips);
+        }
+
+        exCard.appendChild(
+          buildEvolutionSvgChart(
+            exPoints,
+            '#2F80ED',
+            `Gráfica de evolución de peso en ${selectedExObj ? selectedExObj.name : 'ejercicio'}`,
+            'Anota pesos en tus ejercicios para ver su progresión.'
+          )
+        );
+
+        if (exPoints.length) {
+          const rows = el('div', { style: 'margin-top:8px;display:flex;flex-direction:column;gap:5px;' });
+          for (const pt of [...exPoints].reverse().slice(0, 5)) {
+            rows.appendChild(
+              el('div', { style: 'display:flex;justify-content:space-between;font-size:12px;' }, [
+                el('span', { style: 'color:var(--text-muted);font-weight:700;', text: pt.dateLabel }),
+                el('span', { style: 'color:var(--text);font-weight:600;', text: pt.subtitle })
               ])
             );
           }
-          card.appendChild(exList);
-          root.appendChild(card);
+          exCard.appendChild(rows);
         }
+        root.appendChild(exCard);
       }
     } else {
-      const prs = Array.from(computePRs().values()).sort((a, b) => b.weightKg - a.weightKg);
+      const prs = Array.from(computePRsFromWorkouts(scopedWorkouts).values()).sort((a, b) => b.weightKg - a.weightKg);
       if (!prs.length) {
         root.appendChild(
           el('div', { class: 'empty-state' }, [
             el('div', { class: 'empty-icon', text: '🏆' }),
-            el('h3', { class: 'empty-title', text: 'Sin récords aún' }),
+            el('h3', { class: 'empty-title', text: 'Sin récords en este periodo' }),
             el('p', { class: 'empty-text', text: 'Anota tus kilos en cada sesión y PulseFit guardará tu mejor marca por ejercicio.' })
           ])
         );
       } else {
         for (const pr of prs) {
+          const isBilateral = volumeMultiplier(pr.exerciseId, pr.name) > 1;
+          const est1Rm = pr.reps > 1 ? Math.round(pr.weightKg * (1 + pr.reps / 30)) : Math.round(pr.weightKg);
           root.appendChild(
             el('div', { class: 'card', style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;' }, [
               el('div', {}, [
                 el('div', { style: 'font-weight:800;font-size:14px;', text: pr.name }),
-                el('div', { style: 'font-size:12px;color:var(--text-muted);', text: formatDateShort(pr.date) })
+                el('div', {
+                  style: 'font-size:12px;color:var(--text-muted);',
+                  text: `${formatDateCompact(pr.date)} • máx. est. 1 rep: ${est1Rm} kg${isBilateral ? ' (por mancuerna)' : ''}`
+                })
               ]),
-              el('span', { class: 'badge badge-amber', text: `🏆 ${pr.weightKg} kg × ${pr.reps}` })
+              el('span', { class: 'badge badge-amber', text: `🏆 ${formatKgVal(pr.weightKg)} kg × ${pr.reps}` })
             ])
           );
         }
@@ -2484,26 +2955,45 @@
 
     root.appendChild(
       el('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:8px;' }, [
-        el('h3', { style: 'margin:0 0 4px;font-size:16px;font-weight:800;', text: '⚙️ Copias de Seguridad y App' }),
+        el('h3', { style: 'margin:0 0 4px;font-size:16px;font-weight:800;', text: '☁️ Copias de Seguridad (Drive / iCloud)' }),
+        el('p', {
+          class: 'muted-note',
+          text: 'Guarda tu copia en Google Drive o iCloud Drive con 1 toque desde la hoja de compartir de iOS.'
+        }),
+        el('button', {
+          type: 'button',
+          class: 'btn btn-primary btn-full',
+          text: '☁️ Guardar copia en Google Drive / iCloud',
+          onClick: () => shareOrExportBackupJson()
+        }),
+        el('div', { class: 'cloud-toggle-row' }, [
+          el('span', { text: 'Recordar subir copia al terminar cada entreno' }),
+          el('button', {
+            type: 'button',
+            class: 'mode-toggle-btn',
+            'aria-pressed': appState.autoCloudBackupPrompt ? 'true' : 'false',
+            text: appState.autoCloudBackupPrompt ? '✓ Activo' : 'Activar',
+            onClick: () => {
+              appState.autoCloudBackupPrompt = !appState.autoCloudBackupPrompt;
+              saveLocalState();
+              renderProfileTab();
+              showToast(appState.autoCloudBackupPrompt ? '☁️ Recordatorio de copia activado' : 'Recordatorio desactivado');
+            }
+          })
+        ]),
+        el('button', {
+          type: 'button',
+          class: 'btn btn-secondary btn-full',
+          text: '📂 Restaurar copia de seguridad (JSON)',
+          onClick: () => fileInput.click()
+        }),
+        fileInput,
         el('button', {
           type: 'button',
           class: 'btn btn-secondary btn-full',
           text: '📲 Cómo instalar en iPhone (Safari)',
           onClick: () => document.getElementById('installGuideDialog').showModal()
         }),
-        el('button', {
-          type: 'button',
-          class: 'btn btn-secondary btn-full',
-          text: '💾 Exportar copia de seguridad (JSON)',
-          onClick: () => exportBackupJson()
-        }),
-        el('button', {
-          type: 'button',
-          class: 'btn btn-secondary btn-full',
-          text: '📂 Importar copia de seguridad (JSON)',
-          onClick: () => fileInput.click()
-        }),
-        fileInput,
         el('button', {
           type: 'button',
           class: 'btn btn-danger btn-full',
@@ -2609,6 +3099,28 @@
       aiLoading = false;
       renderAiChatMessages();
     }
+  }
+
+  async function shareOrExportBackupJson() {
+    const clean = { ...appState };
+    delete clean.geminiApiKey; // Never leak API key in backup file
+    const fileName = `pulsefit-${(appState.profile?.name || 'backup').toLowerCase()}.json`;
+    const jsonText = JSON.stringify(clean, null, 2);
+    try {
+      const file = new File([jsonText], fileName, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: 'Copia de seguridad PulseFit',
+          text: 'Guárdala en Google Drive o Archivos (iCloud)',
+          files: [file]
+        });
+        showToast('☁️ Copia enviada a Drive / Archivos');
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+    exportBackupJson();
   }
 
   function exportBackupJson() {

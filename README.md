@@ -13,8 +13,11 @@ Versión web instalable (**PWA**) de **PulseFit** diseñada específicamente par
 3. Abre **PulseFit** desde tu pantalla de inicio y completa el cuestionario inicial para crear tu plan personalizado desde cero.
 4. *(Opcional)* En **Perfil**, pulsa **«⬇️ Descargar los 137 GIFs para entrenar offline»** para que todas las animaciones 3D funcionen incluso sin cobertura o en Modo Avión.
 
-## Novedades (v1.0.10)
+## Novedades (v1.1.0)
 
+- **Historial inteligente y agrupado por Mes / Semana:** alterna entre **«Este ciclo» / «Este mes» / «Total»**, tiempo total y por sesión en formato **`Xh Ym`** a partir de 60 min, última sesión desplegada y anteriores compactas en 1 línea (desplegables al tocar).
+- **Gráficas de evolución (`📊 Gráficas`):** evolución del **Volumen total por sesión** (con media del periodo) y evolución del **Peso máximo (kg) por ejercicio** con selector de ejercicios registrados.
+- **Copia de seguridad directa a Google Drive / iCloud:** comparte y guarda tu copia JSON en 1 toque mediante la hoja nativa de compartir de iOS (con recordatorio automático opcional al terminar cada entreno).
 - **Selector rápido de cardio final:** cambia sobre la marcha entre **Bici**, **Elíptica**, **Remo Concept2** o **Esquí Concept2** con temporizador de 15 min y botón `+1m`.
 - **Modo Circuito Continuo / Series con 1 toque:** alterna en cualquier sesión entre **Circuito** (`0s` entre estaciones, `90s` solo al completar la vuelta completa) y **Series** (descanso entre series del mismo ejercicio, sin descanso innecesario al cambiar de actividad).
 - **Progresión semanal inteligente:** propone tu peso inicial en la Serie 1 según tus sesiones previas (consolidando la 1.ª semana y sugiriendo subir al peso de tu Serie 2 tras consolidar ≥ 2 sesiones) y mantiene exacto tu histórico por serie en la columna `ANTERIOR`.
