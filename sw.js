@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'pulsefit-standalone-v3';
+const SHELL_CACHE = 'pulsefit-standalone-v4';
 const GIF_CACHE = 'pulsefit-gifs-v1';
 const APP_SHELL = [
   './',

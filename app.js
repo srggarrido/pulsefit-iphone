@@ -10,8 +10,24 @@
     { id: 120, label: '🚴 Bici' },
     { id: 117, label: '🏃 Elíptica' },
     { id: 122, label: '🚣 Remo C2' },
-    { id: 137, label: '⛷️ Esquí' }
+    { id: 137, label: '⛷️ Esquí' },
+    { id: 119, label: '🚶 Cinta' }
   ];
+  const ISOLATION_EXERCISE_IDS = new Set([53, 59, 60, 62, 63, 65, 71, 72, 75, 76, 78, 82, 83, 85]);
+  const TREADMILL_DEFAULTS = { minutes: 15, speedKmh: 4.5, inclinePct: 6 };
+
+  function getTreadmillPrefs() {
+    if (!appState) return { ...TREADMILL_DEFAULTS };
+    if (!appState.treadmillPrefs || typeof appState.treadmillPrefs !== 'object') {
+      appState.treadmillPrefs = { ...TREADMILL_DEFAULTS };
+    }
+    const p = appState.treadmillPrefs;
+    return {
+      minutes: [15, 20, 30].includes(Number(p.minutes)) ? Number(p.minutes) : 15,
+      speedKmh: Number.isFinite(Number(p.speedKmh)) ? Math.min(12, Math.max(2, Number(p.speedKmh))) : 4.5,
+      inclinePct: Number.isFinite(Number(p.inclinePct)) ? Math.min(15, Math.max(0, Math.round(Number(p.inclinePct)))) : 6
+    };
+  }
   // Ejercicios bilaterales con dos mancuernas: el usuario introduce el peso de 1 mancuerna y el volumen multiplica ×2.
   // Se excluyen ejercicios de 1 sola mancuerna (Goblet #33, Serrucho #19, Copa #83, Pull-Over #16, Concentrado #75, Patada #85).
   const BILATERAL_DUMBBELL_IDS = new Set([1, 4, 8, 9, 20, 43, 48, 50, 55, 57, 59, 62, 63, 67, 71, 72, 82, 98, 109]);
@@ -667,11 +683,12 @@
   }
 
   /**
-   * Progresión semanal inteligente en pirámide:
+   * Progresión gradual segura (v1.2.0):
    * - Muestra el registro exacto de cada serie anterior en ANTERIOR.
    * - Propone peso inicial SOLO en la Serie 1 (dejando las siguientes libres para tu pirámide ascendente).
-   * - Consolida el peso inicial en la 1.ª semana y tras >= 2 sesiones empezando igual,
-   *   propone arrancar en el peso de tu Serie 2 anterior (o +2 / +2.5 kg).
+   * - Exige consolidar >= 3 sesiones con el mismo peso inicial antes de proponer una subida suave
+   *   (+1 kg en aislamiento/cargas < 15 kg, +1.5 kg en medias, +2 kg en básicos >= 30 kg).
+   * - Suaviza picos excesivos en la última serie de ejercicios de aislamiento para proteger la técnica.
    */
   function computeSmartProgression(exerciseId) {
     const sessions = getExerciseHistorySessions(exerciseId);
@@ -684,6 +701,8 @@
       return { prevSets: latest, suggestedStartWeight: '', progressionHint: '', isProgressionUp: false };
     }
 
+    const isIsolation = ISOLATION_EXERCISE_IDS.has(Number(exerciseId));
+
     let streakAtStart = 0;
     for (const sess of sessions) {
       const w0 = parseFloat(sess[0]?.weightKg);
@@ -691,22 +710,33 @@
       else break;
     }
 
-    if (streakAtStart >= 2) {
-      const secondW = latest[1] ? parseFloat(latest[1].weightKg) : NaN;
-      const step = startW >= 15 ? 2.5 : 2;
-      const nextStart = (Number.isFinite(secondW) && secondW > startW) ? secondW : (startW + step);
+    // Comprobar si en la última sesión hubo un salto demasiado brusco en la última serie de un ejercicio de aislamiento
+    let isolationSoftNote = '';
+    if (isIsolation && latest.length >= 3) {
+      const lastW = parseFloat(latest[latest.length - 1]?.weightKg);
+      const prevW = parseFloat(latest[latest.length - 2]?.weightKg);
+      if (Number.isFinite(lastW) && Number.isFinite(prevW) && lastW >= startW * 1.45 && (lastW - prevW) >= 2) {
+        const softCap = Math.round(((prevW + lastW) / 2) * 2) / 2;
+        isolationSoftNote = ` • 🛡️ Última serie suavizada a ${formatKgVal(softCap)} kg para técnica limpia`;
+      }
+    }
+
+    if (streakAtStart >= 3) {
+      const gentleStep = (isIsolation || startW < 15) ? 1 : (startW >= 30 ? 2 : 1.5);
+      const nextStart = Math.round((startW + gentleStep) * 2) / 2;
       return {
         prevSets: latest,
         suggestedStartWeight: formatKgVal(nextStart),
-        progressionHint: `📈 Progresión semanal: tras ${streakAtStart} sesiones iniciando en ${formatKgVal(startW)} kg, prueba hoy a empezar en ${formatKgVal(nextStart)} kg`,
+        progressionHint: `📈 Progresión suave: tras ${streakAtStart} sesiones consolidando ${formatKgVal(startW)} kg, prueba hoy a empezar en ${formatKgVal(nextStart)} kg (+${formatKgVal(gentleStep)} kg)${isolationSoftNote}`,
         isProgressionUp: true
       };
     }
 
+    const remaining = Math.max(1, 3 - streakAtStart);
     return {
       prevSets: latest,
       suggestedStartWeight: formatKgVal(startW),
-      progressionHint: `🎯 Consolidación: inicia hoy en ${formatKgVal(startW)} kg y sube progresivamente en las siguientes series`,
+      progressionHint: `🎯 Consolidación (${streakAtStart}/3): inicia hoy en ${formatKgVal(startW)} kg (${remaining} ${remaining === 1 ? 'sesión' : 'sesiones'} más para subir)${isolationSoftNote}`,
       isProgressionUp: false
     };
   }
@@ -718,7 +748,31 @@
     const total = routine.cycleTotal || Math.max(12, mainDays.length * 6);
     const completed = Math.min(total, appState.cycleCompleted || 0);
     const sessionNumber = completed >= total ? total : completed + 1;
-    const day = mainDays.length ? mainDays[(sessionNumber - 1) % mainDays.length] : routine.days[0];
+
+    let day = mainDays.length ? mainDays[(sessionNumber - 1) % mainDays.length] : routine.days[0];
+    // Avance fiable basado en el último día principal realmente completado
+    const lastMainWk = (appState.workouts || []).find((w) => !w.optional);
+    if (lastMainWk && mainDays.length) {
+      let lastIdx = -1;
+      if (lastMainWk.dayId) {
+        lastIdx = mainDays.findIndex((d) => d.id === lastMainWk.dayId);
+      }
+      if (lastIdx < 0 && lastMainWk.dayTitle) {
+        const normTitle = String(lastMainWk.dayTitle).trim().toLowerCase();
+        lastIdx = mainDays.findIndex((d) => String(d.title || '').trim().toLowerCase() === normTitle);
+        if (lastIdx < 0) {
+          const m = normTitle.match(/día\s*(\d+)/i);
+          if (m) {
+            const num = parseInt(m[1], 10);
+            lastIdx = mainDays.findIndex((d) => Number(d.dayIndex) === num);
+          }
+        }
+      }
+      if (lastIdx >= 0) {
+        day = mainDays[(lastIdx + 1) % mainDays.length];
+      }
+    }
+
     return { sessionNumber, totalSessions: total, completed, day, mainDays };
   }
 
@@ -778,6 +832,59 @@
     document.getElementById('exDialogYoutube').href =
       `https://www.youtube.com/results?search_query=${meta.videoQuery || encodeURIComponent(title + ' tecnica correcta')}`;
     document.getElementById('exerciseDialog').showModal();
+  }
+
+  function openDayPreviewModal(routine, day) {
+    const dialog = document.getElementById('dayPreviewDialog');
+    if (!dialog) return;
+    document.getElementById('dayPreviewTitle').textContent = day.title;
+    const list = document.getElementById('dayPreviewList');
+    clearNode(list);
+
+    const groupCounters = {};
+    for (const ex of (day.exercises || [])) {
+      const meta = exById(ex.exerciseId);
+      let badgeEl = null;
+      if (ex.supersetGroup) {
+        const g = ex.supersetGroup;
+        groupCounters[g] = (groupCounters[g] || 0) + 1;
+        badgeEl = el('span', { class: `ss-tag ss-${g}`, text: `${g}${groupCounters[g]}` });
+      } else if (ex.isCardio) {
+        badgeEl = el('span', { class: 'ss-tag badge-green', text: '🔥' });
+      }
+
+      const detailText = ex.isCardio
+        ? `${ex.cardioMinutes || (Number(ex.exerciseId) === 127 ? 5 : 15)} min • Cardio`
+        : `${ex.targetSets || 3} series × ${ex.targetReps || '10-12'}${ex.restSeconds ? ` • ${ex.restSeconds}s desc.` : ''}`;
+
+      list.appendChild(
+        el('div', { class: 'preview-ex-row' }, [
+          el('button', {
+            type: 'button',
+            class: 'ex-thumb-btn',
+            style: 'width:44px;height:44px;',
+            'aria-label': `Ver técnica de ${ex.name}`,
+            onClick: () => openExerciseModal(ex.exerciseId, ex.name)
+          }, [
+            el('img', { src: meta.gifPath || `./gifs/ex_${ex.exerciseId}.gif`, alt: '', class: 'ex-thumb-img', loading: 'lazy' })
+          ]),
+          el('div', { style: 'flex:1;min-width:0;' }, [
+            el('div', { style: 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' }, [
+              badgeEl,
+              el('strong', { style: 'font-size:13px;color:var(--text);', text: ex.name })
+            ]),
+            el('div', { style: 'font-size:12px;color:var(--text-muted);margin-top:2px;', text: detailText })
+          ])
+        ])
+      );
+    }
+
+    const startBtn = document.getElementById('btnStartFromPreview');
+    startBtn.onclick = () => {
+      dialog.close();
+      startWorkout(routine, day);
+    };
+    dialog.showModal();
   }
 
   // ================= INSTALL HINTS & TOP BAR =================
@@ -871,7 +978,7 @@
           el('button', {
             type: 'button',
             class: `cycle-cell ${isDone ? 'done' : (isNext ? 'next' : '')}`,
-            onClick: () => startWorkout(routine, d)
+            onClick: () => openDayPreviewModal(routine, d)
           }, [
             el('div', { class: 'cycle-cell-num', text: isDone ? `✓ S${i}` : (isNext ? `▶ S${i} (Hoy)` : `S${i}`) }),
             el('div', { class: 'cycle-cell-day', text: d.title.replace(/^Día\s+\d+\s*[—-]\s*/, '') })
@@ -995,12 +1102,21 @@
     card.appendChild(list);
 
     card.appendChild(
-      el('button', {
-        type: 'button',
-        class: `btn ${isRecommended ? 'btn-primary' : 'btn-secondary'} btn-full`,
-        text: '▶ Iniciar Entrenamiento',
-        onClick: () => startWorkout(routine, day)
-      })
+      el('div', { class: 'day-card-actions' }, [
+        el('button', {
+          type: 'button',
+          class: 'btn btn-secondary',
+          'aria-label': `Ver ejercicios de ${day.title} sin iniciar sesión`,
+          text: '👁️ Ver',
+          onClick: () => openDayPreviewModal(routine, day)
+        }),
+        el('button', {
+          type: 'button',
+          class: `btn ${isRecommended ? 'btn-primary' : 'btn-secondary'}`,
+          text: '▶ Iniciar Entrenamiento',
+          onClick: () => startWorkout(routine, day)
+        })
+      ])
     );
     return card;
   }
@@ -1048,7 +1164,12 @@
           isPR: false
         });
       }
-      const cardioMins = Number(ex.exerciseId) === 127 ? (Number(ex.cardioMinutes) || 5) : (Number(ex.cardioMinutes) >= 5 ? Number(ex.cardioMinutes) : 15);
+      const treadmillMins = getTreadmillPrefs().minutes;
+      const cardioMins = Number(ex.exerciseId) === 127
+        ? (Number(ex.cardioMinutes) || 5)
+        : (Number(ex.exerciseId) === 119
+          ? treadmillMins
+          : (Number(ex.cardioMinutes) >= 5 ? Number(ex.cardioMinutes) : 15));
       return {
         uid: uid('ex'),
         exerciseId: ex.exerciseId,
@@ -1481,7 +1602,7 @@
     const box = el('div', { class: `cardio-box ${ex.cardioDone ? 'completed' : ''}` });
     const clockEl = el('div', { class: 'cardio-clock', id: `cardioClock_${ex.uid}`, text: formatDuration(ex.cardioRemainingSec) });
 
-    // Selector rápido de 4 máquinas para cualquier bloque de cardio final (no calentamiento #127)
+    // Selector rápido de 5 máquinas para cualquier bloque de cardio final (no calentamiento #127)
     if (Number(ex.exerciseId) !== 127) {
       const picker = el('div', {
         class: 'cardio-machine-picker',
@@ -1501,6 +1622,11 @@
               const meta = exById(opt.id);
               ex.exerciseId = meta.id;
               ex.name = meta.name;
+              if (opt.id === 119 && !ex.cardioRunning) {
+                const tp = getTreadmillPrefs();
+                ex.cardioMinutes = tp.minutes;
+                ex.cardioRemainingSec = tp.minutes * 60;
+              }
               saveActiveWorkoutLocal();
               renderActiveWorkout();
               showToast(`Cardio cambiado a ${meta.name}`);
@@ -1509,6 +1635,95 @@
         );
       }
       box.appendChild(picker);
+    }
+
+    // Panel configurable de Cinta Inclinada + recordatorio Método 12-3-30
+    if (Number(ex.exerciseId) === 119) {
+      const tp = getTreadmillPrefs();
+      const reached12330 = tp.minutes >= 30 && tp.speedKmh >= 4.75 && tp.inclinePct >= 12;
+      const updateTreadmill = (patch) => {
+        const next = { ...getTreadmillPrefs(), ...patch };
+        next.speedKmh = Math.round(Math.min(12, Math.max(2, next.speedKmh)) * 10) / 10;
+        next.inclinePct = Math.min(15, Math.max(0, Math.round(next.inclinePct)));
+        appState.treadmillPrefs = next;
+        if (patch.minutes !== undefined && !ex.cardioRunning) {
+          ex.cardioMinutes = next.minutes;
+          ex.cardioRemainingSec = next.minutes * 60;
+        }
+        saveLocalState();
+        saveActiveWorkoutLocal();
+        renderActiveWorkout();
+      };
+
+      const presets = el('div', { class: 'treadmill-presets', role: 'group', 'aria-label': 'Duración cinta inclinada' },
+        [15, 20, 30].map((m) =>
+          el('button', {
+            type: 'button',
+            class: 'treadmill-preset-btn',
+            'aria-pressed': tp.minutes === m ? 'true' : 'false',
+            text: `${m}m`,
+            onClick: () => updateTreadmill({ minutes: m })
+          })
+        )
+      );
+
+      const speedStepper = el('div', { class: 'stepper-box' }, [
+        el('button', {
+          type: 'button',
+          class: 'stepper-btn',
+          'aria-label': 'Bajar velocidad',
+          text: '−',
+          onClick: () => updateTreadmill({ speedKmh: tp.speedKmh - 0.2 })
+        }),
+        el('div', { class: 'stepper-val' }, [
+          el('strong', { text: `${tp.speedKmh.toFixed(1).replace('.', ',')} km/h` }),
+          el('span', { text: 'Velocidad' })
+        ]),
+        el('button', {
+          type: 'button',
+          class: 'stepper-btn',
+          'aria-label': 'Subir velocidad',
+          text: '+',
+          onClick: () => updateTreadmill({ speedKmh: tp.speedKmh + 0.2 })
+        })
+      ]);
+
+      const inclineStepper = el('div', { class: 'stepper-box' }, [
+        el('button', {
+          type: 'button',
+          class: 'stepper-btn is-amber',
+          'aria-label': 'Bajar inclinación',
+          text: '−',
+          onClick: () => updateTreadmill({ inclinePct: tp.inclinePct - 1 })
+        }),
+        el('div', { class: 'stepper-val' }, [
+          el('strong', { text: `${tp.inclinePct}%` }),
+          el('span', { text: 'Inclinación' })
+        ]),
+        el('button', {
+          type: 'button',
+          class: 'stepper-btn is-amber',
+          'aria-label': 'Subir inclinación',
+          text: '+',
+          onClick: () => updateTreadmill({ inclinePct: tp.inclinePct + 1 })
+        })
+      ]);
+
+      box.appendChild(
+        el('div', { class: 'treadmill-panel' }, [
+          el('div', { class: 'treadmill-head' }, [
+            el('strong', { style: 'font-size:13px;color:var(--text);', text: '🚶 Configuración de Cinta' }),
+            presets
+          ]),
+          el('div', { class: 'treadmill-controls-row' }, [speedStepper, inclineStepper]),
+          el('div', {
+            class: `goal-12330-pill ${reached12330 ? 'is-reached' : ''}`,
+            text: reached12330
+              ? '🏆 ¡Objetivo 12-3-30 alcanzado! (30 min • 4,8 km/h • 12% inclinación)'
+              : '🎯 Meta final (Método 12-3-30): 30 min • 4,8 km/h • 12% inclinación sin agarrarte a las barras'
+          })
+        ])
+      );
     }
 
     box.appendChild(
@@ -1941,6 +2156,7 @@
     const log = {
       id: activeWorkout.id,
       routineName: activeWorkout.routineName,
+      dayId: activeWorkout.dayId,
       dayTitle: activeWorkout.dayTitle,
       optional: activeWorkout.optional,
       startedAt: new Date(activeWorkout.startedAt).toISOString(),

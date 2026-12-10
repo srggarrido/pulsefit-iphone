@@ -319,6 +319,27 @@
     </div>
   </dialog>
 
+  <dialog id="dayPreviewDialog" closedby="any" aria-labelledby="dayPreviewTitle">
+    <div class="dialog-head">
+      <div>
+        <h1 id="dayPreviewTitle" class="dialog-title">Vista previa</h1>
+        <div class="muted-note" style="font-size:12px;color:#34D399;">Solo lectura • No inicia sesión ni cronómetro</div>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn-icon" aria-label="Cerrar">✕</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="dayPreviewList" class="preview-ex-list"></div>
+      <div class="confirm-actions">
+        <form method="dialog">
+          <button type="submit" class="btn btn-secondary">Cerrar</button>
+        </form>
+        <button type="button" id="btnStartFromPreview" class="btn btn-primary">▶ Iniciar ahora</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="installGuideDialog" closedby="any" aria-labelledby="installDialogTitle">
     <div class="dialog-head">
       <h1 id="installDialogTitle" class="dialog-title">📲 Instalar en iPhone</h1>
