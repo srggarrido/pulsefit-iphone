@@ -51,10 +51,20 @@
     };
   }
   // Ejercicios bilaterales con dos mancuernas: el usuario introduce el peso de 1 mancuerna y el volumen multiplica ×2.
-  // Se excluyen ejercicios de 1 sola mancuerna (Goblet #33, Serrucho #19, Copa #83, Pull-Over #16, Concentrado #75, Patada #85).
   const BILATERAL_DUMBBELL_IDS = new Set([1, 4, 8, 9, 20, 43, 48, 50, 55, 57, 59, 62, 63, 67, 71, 72, 82, 98, 109]);
+  // Ejercicios unilaterales con 1 mancuerna (por brazo/lado): las reps anotadas son por lado (×2 volumen total real).
+  const UNILATERAL_PER_SIDE_IDS = new Set([19, 75, 85]);
+
+  function isUnilateralPerSide(exerciseId, name = '') {
+    const id = Number(exerciseId);
+    const lower = String(name || '').toLowerCase();
+    return UNILATERAL_PER_SIDE_IDS.has(id) ||
+      (lower.includes('unilateral') && !lower.includes('pierna')) ||
+      lower.includes('serrucho');
+  }
 
   function volumeMultiplier(exerciseId, name = '') {
+    if (isUnilateralPerSide(exerciseId, name)) return 2;
     const id = Number(exerciseId);
     const lower = String(name || '').toLowerCase();
     const isBilateral = BILATERAL_DUMBBELL_IDS.has(id) ||
@@ -1848,7 +1858,8 @@
     const meta = exById(ex.exerciseId);
     const isBw = isBodyweightNoWeight(ex.exerciseId, ex.name, meta.muscleGroup);
     const isPlank = isPlankExercise(ex.exerciseId, ex.name);
-    const isBilateralDb = !isBw && volumeMultiplier(ex.exerciseId, ex.name) > 1;
+    const isUnilateralSide = !isBw && isUnilateralPerSide(ex.exerciseId, ex.name);
+    const isBilateralDb = !isBw && !isUnilateralSide && volumeMultiplier(ex.exerciseId, ex.name) > 1;
 
     if (isPlank) {
       const isSidePlank = Number(ex.exerciseId) === 88 || String(ex.name || '').toLowerCase().includes('lateral');
@@ -1884,11 +1895,25 @@
       );
     }
 
-    if (isBilateralDb) {
+    if (isUnilateralSide) {
+      table.appendChild(
+        el('div', {
+          class: 'bilateral-hint',
+          text: '🏋️ Unilateral por lado (el volumen multiplica ×2 automáticamente)'
+        })
+      );
+    } else if (isBilateralDb) {
       table.appendChild(
         el('div', {
           class: 'bilateral-hint',
           text: '🏋️ Peso por mancuerna (el volumen multiplica ×2 automáticamente)'
+        })
+      );
+    } else if (Number(ex.exerciseId) === 53) {
+      table.appendChild(
+        el('div', {
+          class: 'bilateral-hint',
+          text: '🦶 Por pierna (en escalón sin peso o en máquina)'
         })
       );
     }
@@ -1897,7 +1922,7 @@
       el('div', { class: `sets-header ${isBw ? 'no-weight' : ''}` }, [
         el('span', { text: 'Serie' }),
         el('span', { text: 'Anterior' }),
-        !isBw ? el('span', { text: isBilateralDb ? 'KG/MANC' : 'KG' }) : null,
+        !isBw ? el('span', { text: isUnilateralSide ? 'KG/LADO' : (isBilateralDb ? 'KG/MANC' : 'KG') }) : null,
         el('span', { text: isPlank ? 'SEG' : 'Reps' }),
         el('span', { text: '✓' })
       ])
@@ -2666,8 +2691,9 @@
               for (const ex of (wk.exercises || [])) {
                 const isBwEx = !ex.isCardio && isBodyweightNoWeight(ex.exerciseId, ex.name);
                 const isPlankEx = !ex.isCardio && isPlankExercise(ex.exerciseId, ex.name);
-                const isBilateral = !ex.isCardio && !isBwEx && volumeMultiplier(ex.exerciseId, ex.name) > 1;
-                const unit = isBilateral ? 'kg/m' : 'kg';
+                const isUnilateral = !ex.isCardio && !isBwEx && isUnilateralPerSide(ex.exerciseId, ex.name);
+                const isBilateral = !ex.isCardio && !isBwEx && !isUnilateral && volumeMultiplier(ex.exerciseId, ex.name) > 1;
+                const unit = isUnilateral ? 'kg/lado' : (isBilateral ? 'kg/m' : 'kg');
                 const summary = ex.isCardio
                   ? `${ex.cardioMinutes || 5} min ✓`
                   : (isBwEx

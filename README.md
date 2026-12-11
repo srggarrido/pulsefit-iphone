@@ -13,7 +13,9 @@ Versión web instalable (**PWA**) de **PulseFit** diseñada específicamente par
 3. Abre **PulseFit** desde tu pantalla de inicio y completa el cuestionario inicial para crear tu plan personalizado desde cero.
 4. *(Opcional)* En **Perfil**, pulsa **«⬇️ Descargar los 137 GIFs para entrenar offline»** para que todas las animaciones 3D funcionen incluso sin cobertura o en Modo Avión.
 
-## Novedades (v1.3.0)
+## Novedades (v1.3.1)
+
+- **Volumen real `×2` en unilaterales (`KG/LADO`) + Hip Thrust (Mancuerna / Máquina):** Remo Serrucho, Curl Concentrado y Patada de Tríceps multiplican automáticamente ×2 lados; Hip Thrust actualizado para mancuerna o máquina y nota por pierna en Gemelos.
 
 - **Reanudación blindada sin perder tiempo ni progreso:** volver a abrir o tocar el mismo día con una sesión en curso la reanuda directamente manteniendo intactos el cronómetro y las series completadas.
 - **Tábata automático para Planchas + Superserie/Triserie de Core:** se activa automáticamente al pasar a **Plancha RKC (`#87`)** o **Plancha Lateral (`#88`)** (con `30s/lado` y `10s` para cambiar de lado en superserie), marca cada ronda `✓` al completar y enlaza el Día Opcional en Triserie de Core (`S1 → S2 → S3`).
