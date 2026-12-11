@@ -13,8 +13,12 @@ Versión web instalable (**PWA**) de **PulseFit** diseñada específicamente par
 3. Abre **PulseFit** desde tu pantalla de inicio y completa el cuestionario inicial para crear tu plan personalizado desde cero.
 4. *(Opcional)* En **Perfil**, pulsa **«⬇️ Descargar los 137 GIFs para entrenar offline»** para que todas las animaciones 3D funcionen incluso sin cobertura o en Modo Avión.
 
-## Novedades (v1.2.0)
+## Novedades (v1.3.0)
 
+- **Reanudación blindada sin perder tiempo ni progreso:** volver a abrir o tocar el mismo día con una sesión en curso la reanuda directamente manteniendo intactos el cronómetro y las series completadas.
+- **Tábata automático para Planchas + Superserie/Triserie de Core:** se activa automáticamente al pasar a **Plancha RKC (`#87`)** o **Plancha Lateral (`#88`)** (con `30s/lado` y `10s` para cambiar de lado en superserie), marca cada ronda `✓` al completar y enlaza el Día Opcional en Triserie de Core (`S1 → S2 → S3`).
+- **Sin pesos en abdominales de peso corporal ni estiramientos:** oculta la columna `KG` y muestra `SEG`/`REPS` en planchas, Dead Bug, Bird-Dog y estiramientos/movilidad (conservando `KG` en poleas).
+- **Eliminar sesiones del historial (`🗑️`):** botón a la izquierda de cada sesión (lejos de la flecha desplegable para evitar toques accidentales) con diálogo de confirmación.
 - **Vista previa sin iniciar (`👁️ Ver`):** ojea todos los ejercicios, series y animaciones de cualquier día sin arrancar el entrenamiento ni el cronómetro.
 - **Cardio final en 5 máquinas + Cinta Inclinada (Método 12-3-30):** cambia sobre la marcha entre **Bici**, **Elíptica**, **Remo Concept2**, **Esquí Concept2** o **Cinta Inclinada** (preconfigurada a `15 min · 4,5 km/h · 6%` ajustable, con recordatorio de la meta final `30 min · 4,8 km/h · 12% sin agarrarte`).
 - **Progresión suave y sostenible:** consolida mínimo 3 sesiones antes de sugerir una subida gradual solo en Serie 1 y suaviza automáticamente saltos bruscos en ejercicios de aislamiento.

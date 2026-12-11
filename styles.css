@@ -1915,3 +1915,61 @@ dialog::backdrop {
   background: var(--green-soft);
   color: #6EE7B7;
 }
+
+.sets-header.no-weight,
+.set-row.no-weight {
+  grid-template-columns: 36px 1fr 82px 42px;
+}
+
+.plank-tabata-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  margin-bottom: 8px;
+}
+
+.session-card-head-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.session-card-head-row .session-toggle-btn {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.session-del-btn {
+  min-block-size: var(--target-size);
+  min-inline-size: var(--target-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.session-del-btn:hover,
+.session-del-btn:focus-visible {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.45);
+  opacity: 1;
+}
+
+.session-del-footer {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}

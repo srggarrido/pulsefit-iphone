@@ -14,6 +14,28 @@
     { id: 119, label: '🚶 Cinta' }
   ];
   const ISOLATION_EXERCISE_IDS = new Set([53, 59, 60, 62, 63, 65, 71, 72, 75, 76, 78, 82, 83, 85]);
+  const PLANK_EXERCISE_IDS = new Set([87, 88]);
+  // Abdominales sin carga externa y todos los estiramientos/movilidad (excluye poleas #90 Crunch Polea y #95 Pallof Polea)
+  const BODYWEIGHT_NO_WEIGHT_IDS = new Set([
+    87, 88, 89, 91, 92, 93, 96, 97,
+    111, 112, 113, 114, 115, 116,
+    125, 126, 132, 133
+  ]);
+
+  function isPlankExercise(exerciseId, name = '') {
+    const id = Number(exerciseId);
+    const lower = String(name || '').toLowerCase();
+    return PLANK_EXERCISE_IDS.has(id) || lower.includes('plancha') || lower.includes('plank');
+  }
+
+  function isBodyweightNoWeight(exerciseId, name = '', muscleGroup = '') {
+    const id = Number(exerciseId);
+    if (id === 90 || id === 95 || id === 98) return false;
+    if (BODYWEIGHT_NO_WEIGHT_IDS.has(id)) return true;
+    const combined = `${name || ''} ${muscleGroup || ''}`.toLowerCase();
+    if (/polea|mancuerna|barra|disco|máquina|maquina|kettlebell/.test(combined)) return false;
+    return /estiramiento|movilidad|vuelta a la calma|plancha|plank|dead bug|bird-dog/.test(combined);
+  }
   const TREADMILL_DEFAULTS = { minutes: 15, speedKmh: 4.5, inclinePct: 6 };
 
   function getTreadmillPrefs() {
@@ -554,9 +576,9 @@
         bonus.push(makeExItem(pool.cardio[0], { isCardio: true, cardioMinutes: 15, rest: 0 }));
       }
       bonus.push(makeExItem(112, { sets: 2, reps: '10', rest: 20 }));
-      bonus.push(makeExItem(pool.core[0], { sets: 3, reps: '45s', rest: 45 }));
-      bonus.push(makeExItem(pool.core[1], { sets: 3, reps: '30s/lado', rest: 45 }));
-      bonus.push(makeExItem(pool.core[2] || 96, { sets: 3, reps: '12', rest: 45 }));
+      bonus.push(makeExItem(pool.core[2] || 96, { sets: 3, reps: '12', rest: 0, ss: 'S' }));
+      bonus.push(makeExItem(pool.core[0], { sets: 3, reps: '45s', rest: 0, ss: 'S' }));
+      bonus.push(makeExItem(pool.core[1], { sets: 3, reps: '30s/lado', rest: 60, ss: 'S' }));
       days.push(buildDay(days.length + 1, `Día ${days.length + 1} — Cardio, Movilidad y Core (Opcional)`, bonus, true));
     }
 
@@ -1131,6 +1153,11 @@
   async function startWorkout(routine, day) {
     unlockAudio();
     if (activeWorkout) {
+      // Si ya hay una sesión en curso de este mismo día, reanudarla sin perder ni el reloj ni el progreso
+      if (activeWorkout.dayId === day.id) {
+        openActiveWorkoutScreen();
+        return;
+      }
       const ok = await showConfirm({
         title: 'Ya hay una sesión en curso',
         message: `Tienes abierta "${activeWorkout.dayTitle}". ¿Quieres descartarla y empezar "${day.title}"?`,
@@ -1145,19 +1172,25 @@
     }
 
     const exercises = day.exercises.map((ex) => {
+      const meta = exById(ex.exerciseId);
       const isCardio = Boolean(ex.isCardio) || CARDIO_EXERCISE_IDS.has(Number(ex.exerciseId));
-      const prog = isCardio ? { prevSets: [], suggestedStartWeight: '', progressionHint: '', isProgressionUp: false } : computeSmartProgression(ex.exerciseId);
+      const isBw = !isCardio && isBodyweightNoWeight(ex.exerciseId, ex.name, meta.muscleGroup);
+      const isPlank = !isCardio && isPlankExercise(ex.exerciseId, ex.name);
+      const prog = (isCardio || isBw) ? { prevSets: [], suggestedStartWeight: '', progressionHint: '', isProgressionUp: false } : computeSmartProgression(ex.exerciseId);
       const prevSets = prog.prevSets;
       const count = isCardio ? 1 : (Number(ex.targetSets) || 3);
       const sets = [];
       for (let i = 0; i < count; i++) {
         const prev = prevSets[i];
+        const defaultRepsVal = isPlank
+          ? (Number(ex.exerciseId) === 88 ? '30' : '45')
+          : extractDefaultReps(ex.targetReps);
         sets.push({
           id: uid('set'),
-          // Proponer peso inicial SOLO en la Serie 1; series 2..N quedan libres para pirámide ascendente
-          weightKg: i === 0 ? prog.suggestedStartWeight : '',
-          reps: prev ? String(prev.reps) : extractDefaultReps(ex.targetReps),
-          prevLabel: prev ? `${prev.weightKg}kg × ${prev.reps}` : '—',
+          // Proponer peso inicial SOLO en la Serie 1; en peso corporal/estiramientos no pedir peso
+          weightKg: isBw ? '' : (i === 0 ? prog.suggestedStartWeight : ''),
+          reps: prev ? String(prev.reps) : defaultRepsVal,
+          prevLabel: prev ? (isBw ? (isPlank ? `${prev.reps}s` : `${prev.reps} reps`) : `${prev.weightKg}kg × ${prev.reps}`) : '—',
           prevWeight: prev ? prev.weightKg : null,
           prevReps: prev ? prev.reps : null,
           done: false,
@@ -1812,9 +1845,37 @@
 
   function buildStrengthSetsTable(ex, prs) {
     const table = el('div', { class: 'sets-table' });
-    const isBilateralDb = volumeMultiplier(ex.exerciseId, ex.name) > 1;
+    const meta = exById(ex.exerciseId);
+    const isBw = isBodyweightNoWeight(ex.exerciseId, ex.name, meta.muscleGroup);
+    const isPlank = isPlankExercise(ex.exerciseId, ex.name);
+    const isBilateralDb = !isBw && volumeMultiplier(ex.exerciseId, ex.name) > 1;
 
-    if (ex.progressionHint) {
+    if (isPlank) {
+      const isSidePlank = Number(ex.exerciseId) === 88 || String(ex.name || '').toLowerCase().includes('lateral');
+      const inSuperset = Boolean(ex.supersetGroup);
+      const pending = ex.sets.filter((s) => !s.done).length || ex.sets.length;
+      const defaultWork = parseInt(ex.sets.find((s) => !s.done)?.reps || ex.sets[0]?.reps, 10) || (isSidePlank ? 30 : 45);
+      const subLabel = (inSuperset && isSidePlank)
+        ? `${defaultWork}s/lado • 10s cambio de lado`
+        : `${defaultWork}s trabajo / ${isSidePlank ? 20 : 35}s descanso × ${pending}`;
+
+      table.appendChild(
+        el('div', { class: 'plank-tabata-bar' }, [
+          el('div', { style: 'min-inline-size:0;flex:1;' }, [
+            el('div', { style: 'font-weight:800;font-size:12px;color:#FCA5A5;', text: inSuperset ? '🔥 Tábata Superserie Plancha' : '🔥 Tábata Automático Plancha' }),
+            el('div', { style: 'font-size:11px;color:var(--text-muted);', text: subLabel })
+          ]),
+          el('button', {
+            type: 'button',
+            class: 'btn btn-danger btn-sm',
+            text: '▶ Tábata',
+            onClick: () => startPlankTabata(ex, inSuperset ? ex.sets.findIndex((s) => !s.done) : null)
+          })
+        ])
+      );
+    }
+
+    if (!isBw && ex.progressionHint) {
       table.appendChild(
         el('div', {
           class: `progression-pill ${ex.isProgressionUp ? 'is-up' : ''}`,
@@ -1833,11 +1894,11 @@
     }
 
     table.appendChild(
-      el('div', { class: 'sets-header' }, [
+      el('div', { class: `sets-header ${isBw ? 'no-weight' : ''}` }, [
         el('span', { text: 'Serie' }),
         el('span', { text: 'Anterior' }),
-        el('span', { text: isBilateralDb ? 'KG/MANC' : 'KG' }),
-        el('span', { text: 'Reps' }),
+        !isBw ? el('span', { text: isBilateralDb ? 'KG/MANC' : 'KG' }) : null,
+        el('span', { text: isPlank ? 'SEG' : 'Reps' }),
         el('span', { text: '✓' })
       ])
     );
@@ -1845,7 +1906,7 @@
     const bestPR = prs.get(ex.exerciseId);
 
     ex.sets.forEach((set, idx) => {
-      const row = el('div', { class: `set-row ${set.done ? 'done' : ''}` });
+      const row = el('div', { class: `set-row ${isBw ? 'no-weight' : ''} ${set.done ? 'done' : ''}` });
 
       const prevBtn = el('button', {
         type: 'button',
@@ -1853,16 +1914,18 @@
         title: 'Copiar marca anterior',
         text: set.prevLabel || '—',
         onClick: () => {
-          if (set.prevWeight !== null) {
+          if (!isBw && set.prevWeight !== null) {
             set.weightKg = String(set.prevWeight);
-            if (set.prevReps !== null) set.reps = String(set.prevReps);
+          }
+          if (set.prevReps !== null) {
+            set.reps = String(set.prevReps);
             saveActiveWorkoutLocal();
             renderActiveWorkout();
           }
         }
       });
 
-      const weightInput = el('input', {
+      const weightInput = !isBw ? el('input', {
         type: 'number',
         step: '0.5',
         min: '0',
@@ -1877,7 +1940,7 @@
           saveActiveWorkoutLocal();
           if (set.done) renderWorkoutHeaderAndGps();
         }
-      });
+      }) : null;
 
       const repsInput = el('input', {
         type: 'number',
@@ -1886,9 +1949,9 @@
         max: '200',
         inputmode: 'numeric',
         class: 'set-input',
-        placeholder: '10',
+        placeholder: isPlank ? '45' : '10',
         value: set.reps,
-        'aria-label': `Repeticiones serie ${idx + 1}`,
+        'aria-label': isPlank ? `Segundos serie ${idx + 1}` : `Repeticiones serie ${idx + 1}`,
         onInput: (e) => {
           set.reps = e.target.value;
           saveActiveWorkoutLocal();
@@ -1906,7 +1969,7 @@
 
       row.appendChild(el('div', { class: 'set-num', text: set.isPR ? '🏆' : String(idx + 1) }));
       row.appendChild(prevBtn);
-      row.appendChild(weightInput);
+      if (weightInput) row.appendChild(weightInput);
       row.appendChild(repsInput);
       row.appendChild(checkBtn);
       if (set.isPR && set.done) {
@@ -1956,10 +2019,15 @@
         if (!isLast && members[myPos + 1]) {
           // 0s de descanso entre estaciones del circuito / superserie
           stopRestTimer();
-          activeWorkout.focusedExUid = members[myPos + 1].uid;
+          const nextMember = members[myPos + 1];
+          activeWorkout.focusedExUid = nextMember.uid;
           saveActiveWorkoutLocal();
           renderActiveWorkout();
-          setTimeout(() => scrollToExercise(members[myPos + 1].uid), 120);
+          if (isPlankExercise(nextMember.exerciseId, nextMember.name) && nextMember.sets[setIdx] && !nextMember.sets[setIdx].done) {
+            startPlankTabata(nextMember, setIdx);
+          } else {
+            setTimeout(() => scrollToExercise(nextMember.uid), 120);
+          }
           return;
         } else if (isLast && members.length >= 2) {
           const hasNextRound = Boolean(members[0].sets[setIdx + 1] && !members[0].sets[setIdx + 1].done);
@@ -1983,6 +2051,15 @@
           startRestTimer(ex.restSeconds);
         } else {
           stopRestTimer();
+          const curIdx = activeWorkout.exercises.findIndex((e) => e.uid === ex.uid);
+          const nextEx = activeWorkout.exercises[curIdx + 1];
+          if (nextEx && !nextEx.isCardio && isPlankExercise(nextEx.exerciseId, nextEx.name) && nextEx.sets.some((s) => !s.done)) {
+            activeWorkout.focusedExUid = nextEx.uid;
+            saveActiveWorkoutLocal();
+            renderActiveWorkout();
+            startPlankTabata(nextEx, null);
+            return;
+          }
         }
       }
     }
@@ -2535,6 +2612,17 @@
             const shortDay = (wk.dayTitle || 'Sesión').split(/[—:]/)[0].trim();
 
             const card = el('article', { class: `session-card ${isLatest && isExpanded ? 'is-latest' : ''}` });
+            const delIconBtn = el('button', {
+              type: 'button',
+              class: 'session-del-btn',
+              'aria-label': `Eliminar sesión ${wk.dayTitle}`,
+              title: 'Eliminar sesión',
+              text: '🗑️',
+              onClick: (ev) => {
+                ev.stopPropagation();
+                deleteHistoryWorkout(wk);
+              }
+            });
             const toggleBtn = el('button', {
               type: 'button',
               class: 'session-toggle-btn',
@@ -2565,17 +2653,26 @@
                 ])
               ]
             );
-            card.appendChild(toggleBtn);
+            if (!isExpanded) {
+              // Botón eliminar a la izquierda del todo (lejos de la flecha desplegable ▼)
+              card.appendChild(el('div', { class: 'session-card-head-row' }, [delIconBtn, toggleBtn]));
+            } else {
+              card.appendChild(toggleBtn);
+            }
 
             if (isExpanded) {
               const body = el('div', { class: 'session-detail-body' });
               const exList = el('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:10px;' });
               for (const ex of (wk.exercises || [])) {
-                const isBilateral = !ex.isCardio && volumeMultiplier(ex.exerciseId, ex.name) > 1;
+                const isBwEx = !ex.isCardio && isBodyweightNoWeight(ex.exerciseId, ex.name);
+                const isPlankEx = !ex.isCardio && isPlankExercise(ex.exerciseId, ex.name);
+                const isBilateral = !ex.isCardio && !isBwEx && volumeMultiplier(ex.exerciseId, ex.name) > 1;
                 const unit = isBilateral ? 'kg/m' : 'kg';
                 const summary = ex.isCardio
                   ? `${ex.cardioMinutes || 5} min ✓`
-                  : ex.sets.map((s) => `${s.weightKg}${unit}×${s.reps}`).join(' · ');
+                  : (isBwEx
+                    ? ex.sets.map((s) => (isPlankEx ? `${s.reps}s` : `${s.reps} reps`)).join(' · ')
+                    : ex.sets.map((s) => `${s.weightKg}${unit}×${s.reps}`).join(' · '));
                 exList.appendChild(
                   el('div', { style: 'font-size:13px;display:flex;justify-content:space-between;gap:8px;' }, [
                     el('span', { style: 'color:var(--text);font-weight:600;', text: ex.name }),
@@ -2584,6 +2681,16 @@
                 );
               }
               body.appendChild(exList);
+              body.appendChild(
+                el('div', { class: 'session-del-footer' }, [
+                  el('button', {
+                    type: 'button',
+                    class: 'btn btn-danger btn-sm',
+                    text: '🗑️ Eliminar sesión',
+                    onClick: () => deleteHistoryWorkout(wk)
+                  })
+                ])
+              );
               card.appendChild(body);
             }
             root.appendChild(card);
@@ -3389,14 +3496,111 @@
     document.getElementById('onboardingView').classList.remove('hidden');
   }
 
-  // ================= TABATA / HIIT =================
-  const tabata = { running: false, phase: 'idle', remaining: 20, round: 1, totalRounds: 8, workSec: 20, restSec: 10, timerId: null };
+  async function deleteHistoryWorkout(wk) {
+    const ok = await showConfirm({
+      title: '¿Eliminar esta sesión?',
+      message: `Se borrará "${wk.dayTitle}" (${formatDateShort(wk.finishedAt)} • ${formatDurationHm(wk.durationSec || 60)}) de tu historial y gráficas.`,
+      okText: 'Eliminar',
+      danger: true
+    });
+    if (!ok) return;
+    appState.workouts = (appState.workouts || []).filter((w) => w.id !== wk.id);
+    if (!wk.optional && (appState.cycleCompleted || 0) > 0) {
+      appState.cycleCompleted = Math.max(0, (appState.cycleCompleted || 0) - 1);
+    }
+    expandedHistoryIds.delete(wk.id);
+    saveLocalState();
+    updateTopBar();
+    renderHistoryTab();
+    showToast('🗑️ Sesión eliminada del historial');
+  }
+
+  // ================= TABATA / HIIT (+ PLANCHAS AUTOMÁTICAS) =================
+  const tabata = {
+    running: false,
+    phase: 'idle',
+    remaining: 20,
+    round: 1,
+    totalRounds: 8,
+    workSec: 20,
+    restSec: 10,
+    timerId: null,
+    plankExUid: null,
+    plankSupersetSetIdx: null
+  };
+
+  function startPlankTabata(ex, supersetSetIdx = null) {
+    if (!ex) return;
+    const isSidePlank = Number(ex.exerciseId) === 88 || String(ex.name || '').toLowerCase().includes('lateral');
+    const pendingCount = ex.sets.filter((s) => !s.done).length || 1;
+    const firstPending = ex.sets.find((s) => !s.done) || ex.sets[0];
+    const workSec = parseInt(firstPending?.reps, 10) || (isSidePlank ? 30 : 45);
+    const inSupersetMode = supersetSetIdx !== null && supersetSetIdx >= 0;
+    const totalRounds = inSupersetMode ? (isSidePlank ? 2 : 1) : pendingCount;
+    const restSec = inSupersetMode ? 10 : (isSidePlank ? 20 : 35);
+
+    document.getElementById('tabataDialogTitle').textContent = `🔥 ${ex.name.split('(')[0].trim()}`;
+    document.getElementById('tabataWork').value = String(workSec);
+    document.getElementById('tabataRest').value = String(restSec);
+    document.getElementById('tabataRounds').value = String(totalRounds);
+
+    tabata.plankExUid = ex.uid;
+    tabata.plankSupersetSetIdx = inSupersetMode ? supersetSetIdx : null;
+    resetTabata();
+    const dlg = document.getElementById('tabataDialog');
+    if (!dlg.open) dlg.showModal();
+    toggleTabata();
+  }
+
+  function finishPlankTabataWorkoutFlow() {
+    const exUid = tabata.plankExUid;
+    const supersetSetIdx = tabata.plankSupersetSetIdx;
+    tabata.plankExUid = null;
+    tabata.plankSupersetSetIdx = null;
+    document.getElementById('tabataDialogTitle').textContent = '⏱️ Tábata / HIIT';
+    const dlg = document.getElementById('tabataDialog');
+    if (dlg.open) dlg.close();
+
+    if (!activeWorkout || !exUid) return;
+    const ex = activeWorkout.exercises.find((e) => e.uid === exUid);
+    if (!ex) return;
+
+    if (supersetSetIdx !== null && ex.sets[supersetSetIdx]) {
+      ex.sets[supersetSetIdx].done = true;
+      const members = ex.supersetGroup
+        ? activeWorkout.exercises.filter((m) => !m.isCardio && m.supersetGroup === ex.supersetGroup)
+        : [ex];
+      const myPos = members.findIndex((m) => m.uid === ex.uid);
+      const nextSameRound = members[myPos + 1];
+      if (nextSameRound && nextSameRound.sets[supersetSetIdx] && !nextSameRound.sets[supersetSetIdx].done) {
+        activeWorkout.focusedExUid = nextSameRound.uid;
+        saveActiveWorkoutLocal();
+        renderActiveWorkout();
+        if (isPlankExercise(nextSameRound.exerciseId, nextSameRound.name)) {
+          startPlankTabata(nextSameRound, supersetSetIdx);
+        } else {
+          setTimeout(() => scrollToExercise(nextSameRound.uid), 120);
+        }
+        return;
+      }
+      const hasNextRound = Boolean(members[0]?.sets[supersetSetIdx + 1] && !members[0].sets[supersetSetIdx + 1].done);
+      if (hasNextRound) {
+        startRestTimer(ex.restSeconds > 0 ? ex.restSeconds : 45);
+        activeWorkout.focusedExUid = members[0].uid;
+      }
+    }
+    saveActiveWorkoutLocal();
+    renderActiveWorkout();
+  }
 
   function renderTabataUI() {
     const disp = document.getElementById('tabataDisplay');
     disp.className = `tabata-display phase-${tabata.phase}`;
+    const isSideSwitch = tabata.plankSupersetSetIdx !== null && tabata.totalRounds === 2;
     document.getElementById('tabataPhaseLabel').textContent =
-      tabata.phase === 'work' ? '🔥 ¡TRABAJO!' : (tabata.phase === 'rest' ? '😮‍💨 DESCANSO' : 'LISTO');
+      tabata.phase === 'work'
+        ? (isSideSwitch ? `🔥 LADO ${tabata.round} DE 2` : '🔥 ¡TRABAJO!')
+        : (tabata.phase === 'rest' ? (isSideSwitch ? '🔄 CAMBIA DE LADO' : '😮‍💨 DESCANSO') : 'LISTO');
     document.getElementById('tabataClock').textContent = formatDuration(tabata.remaining);
     document.getElementById('tabataRoundLabel').textContent = `Ronda ${tabata.round} / ${tabata.totalRounds}`;
     document.getElementById('btnTabataToggle').textContent = tabata.running ? '⏸ Pausar' : '▶ Iniciar';
@@ -3438,6 +3642,15 @@
       if (tabata.remaining > 0 && tabata.remaining <= 3) playTone(520, 90);
       if (tabata.remaining <= 0) {
         if (tabata.phase === 'work') {
+          if (tabata.plankExUid && tabata.plankSupersetSetIdx === null && activeWorkout) {
+            const pEx = activeWorkout.exercises.find((e) => e.uid === tabata.plankExUid);
+            const nextPending = pEx?.sets.find((s) => !s.done);
+            if (nextPending) {
+              nextPending.done = true;
+              nextPending.reps = String(tabata.workSec);
+              saveActiveWorkoutLocal();
+            }
+          }
           if (tabata.round >= tabata.totalRounds) {
             clearInterval(tabata.timerId);
             tabata.timerId = null;
@@ -3446,6 +3659,7 @@
             playChimeDone();
             showToast('🔥 ¡Tábata completado!');
             renderTabataUI();
+            if (tabata.plankExUid) finishPlankTabataWorkoutFlow();
             return;
           }
           tabata.phase = 'rest';
