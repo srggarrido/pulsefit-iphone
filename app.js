@@ -631,6 +631,7 @@
   let workoutTicker = null;
   let restTimerInterval = null;
   let restRemainingSec = 0;
+  let restEndAtMs = 0;
   let cardioIntervals = {};
 
   // ================= LOCAL PERSISTENCE (100% ON DEVICE) =================
@@ -1317,6 +1318,7 @@
     document.getElementById('activeWorkoutView').classList.remove('hidden');
     requestWakeLock();
     startWorkoutClock();
+    syncBackgroundTimersOnResume();
     renderActiveWorkout();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -1354,13 +1356,14 @@
     if (!seconds || seconds <= 0) return;
     clearInterval(restTimerInterval);
     restRemainingSec = seconds;
+    restEndAtMs = Date.now() + seconds * 1000;
     const bar = document.getElementById('restTimerBar');
     const txt = document.getElementById('restCountdown');
     bar.classList.remove('hidden');
     txt.textContent = formatDuration(restRemainingSec);
 
     restTimerInterval = setInterval(() => {
-      restRemainingSec -= 1;
+      restRemainingSec = Math.max(0, Math.ceil((restEndAtMs - Date.now()) / 1000));
       if (restRemainingSec <= 0) {
         stopRestTimer();
         playChimeDone();
@@ -1372,7 +1375,9 @@
   }
 
   function adjustRestTimer(delta) {
-    restRemainingSec = Math.max(5, restRemainingSec + delta);
+    const baseRem = restEndAtMs > 0 ? Math.max(0, Math.ceil((restEndAtMs - Date.now()) / 1000)) : restRemainingSec;
+    restRemainingSec = Math.max(5, baseRem + delta);
+    restEndAtMs = Date.now() + restRemainingSec * 1000;
     document.getElementById('restCountdown').textContent = formatDuration(restRemainingSec);
   }
 
@@ -1380,7 +1385,57 @@
     clearInterval(restTimerInterval);
     restTimerInterval = null;
     restRemainingSec = 0;
+    restEndAtMs = 0;
     document.getElementById('restTimerBar').classList.add('hidden');
+  }
+
+  function syncBackgroundTimersOnResume() {
+    if (activeWorkout) {
+      const elClock = document.getElementById('wkElapsed');
+      if (elClock) elClock.textContent = formatDuration(Math.floor((Date.now() - activeWorkout.startedAt) / 1000));
+      const view = document.getElementById('activeWorkoutView');
+      if (view && !view.classList.contains('hidden')) {
+        requestWakeLock();
+      }
+    }
+    if (restEndAtMs > 0) {
+      restRemainingSec = Math.max(0, Math.ceil((restEndAtMs - Date.now()) / 1000));
+      const txt = document.getElementById('restCountdown');
+      if (restRemainingSec <= 0) {
+        stopRestTimer();
+        playChimeDone();
+        showToast('⏱️ ¡Descanso terminado! A por la siguiente serie');
+      } else if (txt) {
+        txt.textContent = formatDuration(restRemainingSec);
+      }
+    }
+    if (!activeWorkout) return;
+    let changed = false;
+    for (const ex of activeWorkout.exercises) {
+      if (!ex.isCardio || !ex.cardioRunning || ex.cardioDone) continue;
+      if (ex.cardioEndAtMs && ex.cardioEndAtMs > 0) {
+        const rem = Math.max(0, Math.ceil((ex.cardioEndAtMs - Date.now()) / 1000));
+        ex.cardioRemainingSec = rem;
+        const clock = document.getElementById(`cardioClock_${ex.uid}`);
+        if (clock) clock.textContent = formatDuration(rem);
+        if (rem <= 0) {
+          clearInterval(cardioIntervals[ex.uid]);
+          delete cardioIntervals[ex.uid];
+          ex.cardioRunning = false;
+          ex.cardioEndAtMs = 0;
+          ex.cardioDone = true;
+          changed = true;
+          playChimeDone();
+          showToast(`🔥 ¡${ex.name} completado automáticamente!`);
+        } else if (!cardioIntervals[ex.uid]) {
+          startCardioIntervalLoop(ex);
+        }
+      }
+    }
+    if (changed) {
+      saveActiveWorkoutLocal();
+      renderActiveWorkout();
+    }
   }
 
   function computeActiveSupersetGPS() {
@@ -1778,7 +1833,12 @@
             class: 'btn btn-secondary btn-sm',
             text: '+1m',
             onClick: () => {
-              ex.cardioRemainingSec += 60;
+              if (ex.cardioRunning && ex.cardioEndAtMs > 0) {
+                ex.cardioEndAtMs += 60000;
+                ex.cardioRemainingSec = Math.max(1, Math.ceil((ex.cardioEndAtMs - Date.now()) / 1000));
+              } else {
+                ex.cardioRemainingSec += 60;
+              }
               clockEl.textContent = formatDuration(ex.cardioRemainingSec);
               saveActiveWorkoutLocal();
             }
@@ -1815,35 +1875,37 @@
         }
       })
     );
+    if (ex.cardioRunning && !ex.cardioDone) {
+      box.appendChild(
+        el('div', {
+          style: 'font-size:11px;color:#22c55e;margin-top:6px;line-height:1.35;',
+          text: '📺 Puedes cambiar a Netflix o bloquear pantalla: el reloj sigue por hora real y se marca ✓ al acabar.'
+        })
+      );
+    }
     return box;
   }
 
-  function toggleCardioTimer(ex) {
-    unlockAudio();
-    if (ex.cardioRunning) {
-      clearInterval(cardioIntervals[ex.uid]);
-      delete cardioIntervals[ex.uid];
-      ex.cardioRunning = false;
-      saveActiveWorkoutLocal();
-      renderActiveWorkout();
-      return;
-    }
-    ex.cardioRunning = true;
-    saveActiveWorkoutLocal();
-    renderActiveWorkout();
+  function startCardioIntervalLoop(ex) {
+    clearInterval(cardioIntervals[ex.uid]);
     cardioIntervals[ex.uid] = setInterval(() => {
       if (!activeWorkout) {
         clearInterval(cardioIntervals[ex.uid]);
         delete cardioIntervals[ex.uid];
         return;
       }
-      ex.cardioRemainingSec = Math.max(0, ex.cardioRemainingSec - 1);
+      if (ex.cardioEndAtMs && ex.cardioEndAtMs > 0) {
+        ex.cardioRemainingSec = Math.max(0, Math.ceil((ex.cardioEndAtMs - Date.now()) / 1000));
+      } else {
+        ex.cardioRemainingSec = Math.max(0, ex.cardioRemainingSec - 1);
+      }
       const clock = document.getElementById(`cardioClock_${ex.uid}`);
       if (clock) clock.textContent = formatDuration(ex.cardioRemainingSec);
       if (ex.cardioRemainingSec <= 0) {
         clearInterval(cardioIntervals[ex.uid]);
         delete cardioIntervals[ex.uid];
         ex.cardioRunning = false;
+        ex.cardioEndAtMs = 0;
         ex.cardioDone = true;
         playChimeDone();
         showToast(`🔥 ¡${ex.name} completado!`);
@@ -1851,6 +1913,30 @@
         renderActiveWorkout();
       }
     }, 1000);
+  }
+
+  function toggleCardioTimer(ex) {
+    unlockAudio();
+    if (ex.cardioRunning) {
+      clearInterval(cardioIntervals[ex.uid]);
+      delete cardioIntervals[ex.uid];
+      if (ex.cardioEndAtMs && ex.cardioEndAtMs > 0) {
+        ex.cardioRemainingSec = Math.max(0, Math.ceil((ex.cardioEndAtMs - Date.now()) / 1000));
+      }
+      ex.cardioEndAtMs = 0;
+      ex.cardioRunning = false;
+      saveActiveWorkoutLocal();
+      renderActiveWorkout();
+      return;
+    }
+    if (!ex.cardioRemainingSec || ex.cardioRemainingSec <= 0) {
+      ex.cardioRemainingSec = (ex.cardioMinutes || 15) * 60;
+    }
+    ex.cardioRunning = true;
+    ex.cardioEndAtMs = Date.now() + ex.cardioRemainingSec * 1000;
+    saveActiveWorkoutLocal();
+    renderActiveWorkout();
+    startCardioIntervalLoop(ex);
   }
 
   function buildStrengthSetsTable(ex, prs) {
@@ -3826,6 +3912,11 @@
     document.getElementById('btnRestPlus').addEventListener('click', () => adjustRestTimer(15));
     document.getElementById('btnRestSkip').addEventListener('click', stopRestTimer);
     document.getElementById('addExSearch').addEventListener('input', (e) => renderAddExerciseList(e.target.value));
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncBackgroundTimersOnResume();
+    });
+    window.addEventListener('pageshow', () => syncBackgroundTimersOnResume());
 
     loadLocalState();
     if (!appState) {

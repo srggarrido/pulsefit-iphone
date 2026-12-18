@@ -13,7 +13,9 @@ Versión web instalable (**PWA**) de **PulseFit** diseñada específicamente par
 3. Abre **PulseFit** desde tu pantalla de inicio y completa el cuestionario inicial para crear tu plan personalizado desde cero.
 4. *(Opcional)* En **Perfil**, pulsa **«⬇️ Descargar los 137 GIFs para entrenar offline»** para que todas las animaciones 3D funcionen incluso sin cobertura o en Modo Avión.
 
-## Novedades (v1.3.1)
+## Novedades (v1.3.2)
+
+- **Temporizador de cardio y descanso a prueba de Netflix / segundo plano:** ahora ambos cronómetros calculan el tiempo mediante hora real del sistema (`Date.now()`) y se sincronizan automáticamente al volver a la app (`visibilitychange` / `pageshow`), completando el bloque `✓` al instante si terminó mientras veías una serie o con la pantalla bloqueada.
 
 - **Volumen real `×2` en unilaterales (`KG/LADO`) + Hip Thrust (Mancuerna / Máquina):** Remo Serrucho, Curl Concentrado y Patada de Tríceps multiplican automáticamente ×2 lados; Hip Thrust actualizado para mancuerna o máquina y nota por pierna en Gemelos.
 
